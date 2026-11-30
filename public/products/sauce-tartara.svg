@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120">
+  <rect width="160" height="120" rx="18" fill="#eff3db"/>
+  <ellipse cx="82" cy="103" rx="31" ry="6" fill="#553719" opacity=".15"/>
+  <path d="M60 35h46l-6 55H66z" fill="#e6e5bd" stroke="#8b8b59" stroke-width="3"/>
+  <path d="M69 22h28v14H69z" fill="#fff" stroke="#8b8b59" stroke-width="3"/>
+  <path d="M64 53h38v20H64z" fill="#fff" stroke="#c9c89f"/>
+  <text x="83" y="67" text-anchor="middle" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#58583b">TÁRTARA</text>
+</svg>
