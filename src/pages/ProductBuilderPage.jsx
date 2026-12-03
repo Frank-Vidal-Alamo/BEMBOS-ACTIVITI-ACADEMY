@@ -5,6 +5,9 @@ import { canNavigateToStep, canOpenProductReview, continueProductStep } from './
 import { money, norm } from '../data/products'
 import AppIcon from '../components/AppIcon'
 import ReferenceImage from '../components/ReferenceImage'
+import useIsMobileAR from '../hooks/useIsMobileAR'
+import ArNoticeModal from '../components/ar/ArNoticeModal'
+import ArSimulator from '../components/ar/ArSimulator'
 
 const BURGER_IMAGES=['/products/burger-grill.jpg','/products/burger-classic.jpg','/products/burger-bacon.jpg']
 const FRIES=[
@@ -127,13 +130,14 @@ function ProductHeading({p}){
 function ProductBuilder({p}){
   const{add,setM,backFromProduct,cartEditItem,isEditingCartItem,ad}=useStore()
   const{registerProductVoiceHandler}=useVoice()
+  const isMobileAR=useIsMobileAR()
   const steps=optionSet(p)
   const[selection,setSelection]=useState(()=>restoreBuilderSelection(steps,cartEditItem?.id===p.id?cartEditItem:null)),[activeStep,setActiveStep]=useState(0)
   const[quantity,setQuantity]=useState(cartEditItem?.q||1),[error,setError]=useState(''),[review,setReview]=useState(false),[added,setAdded]=useState(false)
-  const[viewer,setViewer]=useState(false),[cameraStatus,setCameraStatus]=useState('idle'),[cameraError,setCameraError]=useState('')
+  const[viewer,setViewer]=useState(null)
   const[focusSignal,setFocusSignal]=useState(0)
   const focusMode=useRef('panel'),panelRef=useRef(null),inputRefs=useRef({})
-  const videoRef=useRef(null),streamRef=useRef(null),voiceHandlerRef=useRef(null)
+  const voiceHandlerRef=useRef(null)
   const editingLine=cartEditItem?.id===p.id?cartEditItem:null
   const dispatchMode=editingLine?.mode!==undefined?editingLine.mode:ad?.type
   const current=steps[activeStep]
@@ -150,12 +154,11 @@ function ProductBuilder({p}){
   const selectedOptions=steps.flatMap(step=>selectedFor(step).map(id=>optionFor(step,id)).filter(Boolean))
   const previewBurger=chosen('burger'),previewFries=chosen('fries'),previewDrink=chosen('drink')
   const previewMain=previewBurger||{image:p.image,label:p.n}
-  const burgerCm=previewBurger?.cm||11,friesCm=previewFries?.cm||8
   const details=selectedOptions.map(option=>option.label)
 
   useEffect(()=>{
     setSelection(restoreBuilderSelection(steps,editingLine))
-    setActiveStep(0);setQuantity(editingLine?.q||1);setError('');setReview(false);setViewer(false);setAdded(false)
+    setActiveStep(0);setQuantity(editingLine?.q||1);setError('');setReview(false);setViewer(null);setAdded(false)
   },[p.id,editingLine?.k])
 
   useEffect(()=>{
@@ -164,7 +167,6 @@ function ProductBuilder({p}){
     else panelRef.current?.focus()
   },[activeStep,focusSignal])
 
-  useEffect(()=>()=>streamRef.current?.getTracks().forEach(track=>track.stop()),[])
   useEffect(()=>registerProductVoiceHandler(command=>voiceHandlerRef.current?.(command)),[registerProductVoiceHandler])
 
   const focusPanel=()=>{
@@ -198,7 +200,7 @@ function ProductBuilder({p}){
   }
   const previousStep=()=>{
     if(review){setReview(false);setAdded(false);focusPanel();return}
-    if(viewer){stopCamera();setViewer(false);focusPanel();return}
+    if(viewer){setViewer(null);focusPanel();return}
     if(activeStep>0){setActiveStep(index=>index-1);setError('');focusPanel()}
   }
   const choose=(step,option,checked)=>{
@@ -215,37 +217,10 @@ function ProductBuilder({p}){
     }
     setSelection(value=>({...value,[step.key]:[...value[step.key],option.id]}))
   }
-  const stopCamera=()=>{
-    streamRef.current?.getTracks().forEach(track=>track.stop())
-    streamRef.current=null
-    if(videoRef.current)videoRef.current.srcObject=null
-    setCameraStatus('idle')
-  }
-  const requestCamera=async()=>{
-    setCameraError('')
-    if(!navigator.mediaDevices?.getUserMedia){
-      setCameraStatus('fallback')
-      setCameraError('Este navegador no ofrece acceso a cámara. La comparación 2D sigue disponible.')
-      return
-    }
-    setCameraStatus('loading')
-    try{
-      const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})
-      streamRef.current=stream
-      if(!videoRef.current){stream.getTracks().forEach(track=>track.stop());streamRef.current=null;setCameraStatus('idle');return}
-      videoRef.current.srcObject=stream
-      setCameraStatus('active')
-    }catch(error){
-      setCameraStatus('fallback')
-      setCameraError(error?.name==='NotAllowedError'
-        ?'No se concedió permiso para la cámara. Puedes continuar con la vista 2D.'
-        :'No fue posible iniciar la cámara. Puedes continuar con la vista 2D.')
-    }
-  }
   const addProduct=()=>{
     const missing=steps.find(step=>step.required&&!countFor(step))
     if(missing){
-      setReview(false);setViewer(false);setActiveStep(steps.indexOf(missing))
+      setReview(false);setViewer(null);setActiveStep(steps.indexOf(missing))
       setError(`Selecciona una opción obligatoria en ${missing.title.toLowerCase()}.`)
       focusChoice()
       return false
@@ -290,7 +265,7 @@ function ProductBuilder({p}){
 
     if(/^(anterior|paso anterior|volver un paso)/.test(s)){
       if(review){setReview(false);setAdded(false);focusPanel();return success('Volviste a editar tu combo.')}
-      if(viewer){stopCamera();setViewer(false);focusPanel();return success('Volviste a la personalización del producto.')}
+      if(viewer){setViewer(null);focusPanel();return success('Volviste a la personalización del producto.')}
       if(activeStep===0)return error('Ya estás en el primer paso: hamburguesa.')
       setActiveStep(activeStep-1);setError('');focusPanel()
       return success(`Paso ${activeStep}: ${steps[activeStep-1].title}.`)
@@ -360,7 +335,7 @@ function ProductBuilder({p}){
       return error(message)
     }
 
-    choose(targetStep,option,true);setReview(false);setViewer(false);setError('')
+    choose(targetStep,option,true);setReview(false);setViewer(null);setError('')
     const nextStep=targetStep.multiple?null:steps[targetIndex+1]
     if(nextStep){setActiveStep(targetIndex+1);focusPanel()}
     else{setActiveStep(targetIndex);focusPanel()}
@@ -372,20 +347,17 @@ function ProductBuilder({p}){
         :` Di “revisar resumen” cuando termines.`
     return success(`${option.label} ${price}. La vista previa y el subtotal se actualizaron.${nextHint}`)
   }
-  const back=()=>{stopCamera();backFromProduct()}
+  const back=()=>backFromProduct()
   const openViewer=()=>{
-    setReview(false);setViewer(true)
+    if(!isMobileAR)return
+    setReview(false);setViewer('notice')
     focusPanel()
   }
   const closeViewer=()=>{
-    stopCamera();setViewer(false);focusPanel()
-  }
-  const handleKeyDown=event=>{
-    if(event.key==='Escape'&&viewer){event.preventDefault();closeViewer()}
-    else if(event.key==='Escape'&&isEditingCartItem){event.preventDefault();back()}
+    setViewer(null);focusPanel()
   }
 
-  return <div className="max-w-7xl mx-auto p-4" onKeyDown={handleKeyDown}>
+  return <div className="max-w-7xl mx-auto p-4" onKeyDown={event=>{if(event.key==='Escape'&&isEditingCartItem&&!viewer){event.preventDefault();back()}}}>
     <nav aria-label="Migas de pan" className="mb-3 flex items-center gap-2 text-sm">
       <button type="button" className="link inline-flex items-center gap-1" onClick={back}><AppIcon name="ChevronLeft" size={16}/>{isEditingCartItem?'Cancelar edición':'Volver'}</button>
       <span aria-hidden="true">›</span><span>Menú</span><span aria-hidden="true">›</span><span aria-current="page">{p.n}</span>
@@ -406,7 +378,7 @@ function ProductBuilder({p}){
           <p className="font-extrabold">{p.n}</p>
           <p className="text-sm text-muted">{p.d}</p>
           <p className="mt-2 text-2xl font-black text-brand" aria-live="polite" data-speech-read={`Precio actual ${money(unitPrice)} por unidad.`}>{money(unitPrice)} <span className="text-sm font-bold text-muted">por unidad</span></p>
-          <button type="button" className="ghost mt-3 inline-flex items-center gap-2" onClick={openViewer}><AppIcon name="Ruler" size={17}/>Ver tamaño real en AR / Comparar escala</button>
+          {isMobileAR&&<button type="button" className="ghost mt-3 inline-flex min-h-11 items-center gap-2" onClick={openViewer}><AppIcon name="Ruler" size={17}/>Ver tamaño real en AR / Comparar escala</button>}
         </div>
         <section className="combo-summary" aria-labelledby="combo-summary-title">
           <h2 id="combo-summary-title" className="font-extrabold">Tu combo hasta ahora</h2>
@@ -512,44 +484,9 @@ function ProductBuilder({p}){
               <button type="button" className="link text-brand" onClick={back}>Seguir comprando</button>
             </div>}
           </section>}
-        </>:<section ref={panelRef} tabIndex={-1} aria-labelledby="scale-title" className="outline-none py-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div><h2 id="scale-title" className="text-xl font-extrabold">Tamaño real y comparación de escala</h2><p className="text-sm text-muted">Medidas referenciales; el tamaño puede variar según la preparación.</p></div>
-            <button type="button" className="ghost inline-flex items-center gap-1" onClick={closeViewer}><AppIcon name="ChevronLeft" size={16}/>Volver al producto</button>
-          </div>
-          <figure className="scale-stage mt-3">
-            <video ref={videoRef} className={cameraStatus==='active'?'scale-camera':'scale-camera scale-camera--hidden'} autoPlay playsInline muted aria-hidden="true"/>
-            {cameraStatus!=='active'&&<img className="scale-photo" src="/products/scale-meal.jpg" alt="Hamburguesas y papas servidas sobre una mesa clara, fotografía referencial de una comida."/>}
-            <figcaption className="scale-stage__caption">{cameraStatus==='active'?'Cámara activa: la imagen es en vivo y no calcula la escala física.':'Escena fotográfica de comida servida sobre una mesa; las medidas se muestran por separado.'}</figcaption>
-          </figure>
-          <div className="scale-measurements" role="group" aria-label="Medidas referenciales de las selecciones">
-            <article className="scale-measurement" data-speech-read={`${previewBurger?.label||'Hamburguesa Regular'}. Diámetro aproximado: ${burgerCm} centímetros. Peso en gramos no publicado en la ficha.`}>
-              <ReferenceImage src={previewMain.image} alt={`Fotografía referencial de ${previewBurger?.label||p.n}`} label={previewBurger?.label||p.n} className="scale-measurement__photo"/>
-              <div><h3 className="font-extrabold">{previewBurger?.label||'Hamburguesa Regular'}</h3><p>Diámetro aprox. <b>Ø {burgerCm} cm</b></p><p className="text-sm text-muted">Peso (g): no informado en la ficha.</p></div>
-            </article>
-            <article className="scale-measurement" data-speech-read={`${previewFries?.label||'Papa Regular'}. Largo aproximado: ${friesCm} centímetros. Peso en gramos no publicado en la ficha.`}>
-              <ReferenceImage src={previewFries?.image||'/products/fries.jpg'} alt={`Fotografía referencial de ${previewFries?.label||'papas regulares'}`} label={previewFries?.label||'Papas'} className="scale-measurement__photo"/>
-              <div><h3 className="font-extrabold">{previewFries?.label||'Papa Regular'}</h3><p>Largo aprox. <b>{friesCm} cm</b></p><p className="text-sm text-muted">Peso (g): no informado en la ficha.</p></div>
-            </article>
-          </div>
-          <p className="mt-2 text-sm" role="status" aria-live="polite">
-            {cameraStatus==='active'?'Cámara activa. La vista en vivo es referencial; compara los tamaños con las medidas indicadas.':
-              cameraStatus==='loading'?'Solicitando acceso a la cámara…':
-              'Vista fotográfica lista. Las medidas son aproximadas y el peso oficial no está disponible.'}
-          </p>
-          {cameraError&&<p className="err mt-1" role="alert">{cameraError}</p>}
-          <div className="scale-controls mt-3">
-            <fieldset><legend className="font-bold">Tamaño de hamburguesa</legend><div className="flex flex-wrap gap-2 mt-1">{steps[0].options.map(option=><button type="button" key={option.id} className="chip" aria-pressed={selection.burger===option.id} onClick={()=>{setSelection(value=>({...value,burger:option.id}));setAdded(false)}}>{option.id==='medium'?'Mediana':option.id==='large'?'Grande':'Regular'}</button>)}</div></fieldset>
-            <fieldset><legend className="font-bold">Tamaño de papas</legend><div className="flex flex-wrap gap-2 mt-1">{FRIES.map(option=><button type="button" key={option.id} className="chip" aria-pressed={selection.fries===option.id} onClick={()=>{setSelection(value=>({...value,fries:option.id}));setAdded(false)}}>{option.id==='medium'?'Mediana':option.id==='large'?'Grande':'Regular'}</button>)}</div></fieldset>
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {cameraStatus==='active'
-              ?<button type="button" className="ghost inline-flex items-center gap-2" onClick={stopCamera}><AppIcon name="Camera" size={17}/>Detener cámara</button>
-              :<button type="button" className="btn inline-flex items-center gap-2" onClick={requestCamera} disabled={cameraStatus==='loading'}><AppIcon name="Camera" size={17}/>{cameraStatus==='loading'?'Solicitando permiso…':'Activar cámara / AR referencial'}</button>}
-            <button type="button" className="ghost" onClick={()=>{stopCamera();setCameraStatus('2d');setCameraError('')}}>Usar solo vista 2D</button>
-          </div>
-          <p className="mt-2 text-xs text-muted">La cámara se activa solo si la solicitas. La imagen se muestra en este dispositivo y no se captura ni se guarda.</p>
-        </section>}
+        </>:viewer==='notice'
+          ?<ArNoticeModal onClose={closeViewer} onSimulate={()=>setViewer('simulator')}/>
+          :<ArSimulator onClose={closeViewer} initialBurger={selection.burger||'regular'} initialFries={selection.fries||'regular'}/>}
       </div>
     </div>
   </div>

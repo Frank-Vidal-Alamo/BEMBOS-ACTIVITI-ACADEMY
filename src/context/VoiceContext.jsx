@@ -3,29 +3,44 @@ import { useStore } from './StoreContext'
 import { useA11y, speak, stopSpeaking } from './A11yContext'
 import { CATS, COUP, norm, P, money } from '../data/products'
 import { LOC, STEPS } from '../data/locales'
+import { matchVoiceIntent, rankProducts, resolveOrdinalChoice } from '../data/intents'
 
 const Ctx=createContext()
 export const useVoice=()=>useContext(Ctx)
 
-const matchProduct=(text,list=P)=>{
-  const words=norm(text).split(/\s+/).filter(word=>word.length>2)
-  return list.map(item=>{
-    const name=norm(item.n).split(/\s+/).filter(word=>word.length>2)
-    return {item,score:name.length?name.filter(word=>words.includes(word)).length/name.length:0}
-  }).sort((a,b)=>b.score-a.score)
-}
-
 export function VoiceProvider({children}){
   const S=useStore(),A=useA11y()
-  const[vst,setVst]=useState('idle'),[fb,setFb]=useState(''),[history,setHistory]=useState([])
+  const[vst,setVst]=useState('idle'),[fb,setFb]=useState(''),[lastTranscript,setLastTranscript]=useState(''),[history,setHistory]=useState([])
   const[handsFree,setHandsFree]=useState(false),[recommendation,setRecommendation]=useState(null)
+  const[ambiguity,setAmbiguityState]=useState(null)
+  const[assistantOpen,setAssistantOpen]=useState(false)
   const rec=useRef(),runR=useRef(),productVoiceHandler=useRef(null),startRecognitionRef=useRef()
-  const handsFreeRef=useRef(false),replyPending=useRef(false),processingUtterance=useRef(false),restartTimer=useRef()
+  const ambiguityRef=useRef(null),languageFallbackAttempted=useRef(false)
+  const handsFreeRef=useRef(false),replyPending=useRef(false),processingUtterance=useRef(false),greetingPending=useRef(false),restartTimer=useRef(),startTimer=useRef()
   const registerProductVoiceHandler=useCallback(handler=>{
     productVoiceHandler.current=handler
     return ()=>{if(productVoiceHandler.current===handler)productVoiceHandler.current=null}
   },[])
+  const registerViewVoiceHandler=registerProductVoiceHandler
   const record=(command,response)=>setHistory(h=>[...h.slice(-5),{command,response}])
+  const setAmbiguity=value=>{
+    ambiguityRef.current=value
+    setAmbiguityState(value)
+  }
+  const productStartPrompt=product=>{
+    const hasComboSteps=['black','epica','combos','promos','menus'].includes(product.c)
+    return hasComboSteps
+      ?'Empezamos por la hamburguesa. Di “regular”, “mediana” o “grande”; luego te guiaré por papas, bebidas, salsas y extras.'
+      :'Dime qué opción deseas, o di “opciones” para escuchar las alternativas.'
+  }
+  const chooseAmbiguousProduct=id=>{
+    const match=ambiguityRef.current?.items.find(candidate=>candidate.item.id===id)
+    if(!match)return false
+    setAmbiguity(null);S.setM(null);S.openProduct(match.item)
+    const response=`Abriendo ${match.item.n}. ${productStartPrompt(match.item)}`
+    setFb('✔ '+response);setVst('done');record(match.item.n,response);announce(response)
+    return true
+  }
   const scheduleRestart=()=>{
     clearTimeout(restartTimer.current)
     restartTimer.current=setTimeout(()=>{
@@ -86,7 +101,7 @@ export function VoiceProvider({children}){
     return [...new Set(controls)].slice(0,12)
   }
   const findCartMatch=phrase=>{
-    const matches=matchProduct(phrase,S.cart),match=matches[0]
+    const matches=rankProducts(phrase,S.cart),match=matches[0]
     return {match,ambiguous:!!match&&matches[1]?.score===match.score}
   }
   const activateVisibleChoice=phrase=>{
@@ -100,14 +115,33 @@ export function VoiceProvider({children}){
   }
   const run=raw=>{
     const command=String(raw||'').trim(),s=norm(command),a=A.a
+    const intent=matchVoiceIntent(command)
     setFb('');setVst('processing')
     if(!s)return fail(command,'Escribe una instrucción o elige una acción rápida.')
+    if(ambiguityRef.current){
+      const index=resolveOrdinalChoice(command,ambiguityRef.current.items.length)
+      if(index!==null)return chooseAmbiguousProduct(ambiguityRef.current.items[index].item.id)
+        ?`Abriendo ${ambiguityRef.current.items[index].item.n}.`
+        :fail(command,'No pude abrir esa opción. Elige otra de la lista.')
+      const candidates=rankProducts(command,ambiguityRef.current.items.map(candidate=>candidate.item),.35)
+      const best=candidates[0],next=candidates[1]
+      if(best&&best.score>=.7&&(!next||best.score-next.score>=.18)){
+        return chooseAmbiguousProduct(best.item.id)?`Abriendo ${best.item.n}.`:fail(command,'No pude abrir el producto.')
+      }
+      if(intent?.id==='product.open'){
+        const options=ambiguityRef.current.items.map((candidate,index)=>`${index+1}: ${candidate.item.n}`).join('; ')
+        return fail(command,`No pude distinguir cuál combo quieres. Di el número o el nombre completo: ${options}.`)
+      }
+      setAmbiguity(null)
+    }
     if(/restablec/.test(s)){A.reset();return ok(command,'Accesibilidad restablecida')}
     if(/protanop/.test(s)){A.setA({...a,m:'pro'});return ok(command,'Protanopía activada')}
     if(/deuteranop|daltonis/.test(s)){A.setA({...a,m:'deu'});return ok(command,'Modo daltonismo activado')}
     if(/tritanop/.test(s)){A.setA({...a,m:'tri'});return ok(command,'Tritanopía activada')}
     if(/contraste/.test(s)){A.setA({...a,m:'hc'});return ok(command,'Alto contraste activado')}
     if(/aument\w* texto|texto mas grande/.test(s)){const n=[100,125,150,200].find(z=>z>a.fs)||200;A.setA({...a,fs:n});return ok(command,'Texto al '+n+'%')}
+    if(intent?.id==='accessibility.reader.on'){A.setA({...a,hoverRead:true});return ok(command,'Lectura asistida al enfocar activada.')}
+    if(intent?.id==='accessibility.reader.off'){A.setA({...a,hoverRead:false});return ok(command,'Lectura asistida al enfocar desactivada.')}
     if(/^(?:detener|desactivar|apagar)\s+(?:la\s+)?(?:escucha|asistente)(?:\s+de voz)?(?:\s+manos libres)?$/.test(s)){
       disableHandsFree();return ok(command,'Escucha manos libres desactivada.',false)
     }
@@ -123,7 +157,72 @@ export function VoiceProvider({children}){
       const choices=visibleChoices()
       return choices.length?ok(command,'Puedes elegir: '+choices.join(', ')):fail(command,'No encontré opciones visibles en esta sección.')
     }
-    if(S.view==='product'){
+    if(intent?.id==='navigation.home'){setAssistantOpen(false);S.setM(null);S.go('home');return ok(command,'Abriendo el inicio.')}
+    if(intent?.id==='navigation.menu'){setAssistantOpen(false);S.setM(null);S.go('menu');return ok(command,'Abriendo el menú.')}
+    if(/promociones para 2|promos para 2|promociones para dos|promos para dos/.test(s)){
+      setAssistantOpen(false);S.setM(null);S.setVf('2');S.go('promos');return ok(command,'Abriendo promociones para dos.')
+    }
+    if(intent?.id==='navigation.promotions'){
+      setAssistantOpen(false);S.setM(null);S.setVf('all');S.go('promos');return ok(command,'Abriendo promos exclusivas.')
+    }
+    if(/^(?:buscar|busca|ver)\s+locales?\s+(?:con\s+)?delivery$/.test(s)){
+      setAssistantOpen(false);S.setM(null);S.setVoiceLocaleQuery('');S.setVoiceLocaleDispatch('delivery');S.go('locales')
+      return ok(command,'Mostrando locales con delivery.')
+    }
+    if(/^(?:buscar|busca|ver)\s+locales?\s+(?:con\s+)?retiro$/.test(s)){
+      setAssistantOpen(false);S.setM(null);S.setVoiceLocaleQuery('');S.setVoiceLocaleDispatch('retiro');S.go('locales')
+      return ok(command,'Mostrando locales con retiro en tienda.')
+    }
+    if(intent?.id==='navigation.locations'||/^(?:locales|ir a locales|ver locales)$/.test(s)){
+      setAssistantOpen(false);S.setM(null);S.go('locales');return ok(command,'Abriendo locales.')
+    }
+    if(intent?.id==='navigation.login'){
+      setAssistantOpen(false);S.setM(null);S.go('login');return ok(command,'Abriendo inicio de sesión.')
+    }
+    if(intent?.id==='accessibility.open'||/^(?:accesibilidad|abrir accesibilidad|ver accesibilidad)$/.test(s)){
+      setAssistantOpen(false);S.setM({t:'a11y'});return ok(command,'Abriendo accesibilidad.')
+    }
+    if(/(?:favorit)/.test(s)&&/^(?:(?:quiero|ir a|ve a|abre|abrir|ver|muestra)\s+)*(?:mis\s+)?favoritos$/.test(s)){
+      setAssistantOpen(false);S.setM(null);S.go('favs');return ok(command,'Abriendo tus favoritos.')
+    }
+    if(/^(?:(?:quiero|ir a|ve a|abre|abrir|ver)\s+)*(?:mi\s+)?(?:lealtad|programa de lealtad|puntos)$/.test(s)){
+      setAssistantOpen(false);S.setM(null);S.go('loy');return ok(command,'Abriendo el programa de lealtad.')
+    }
+    if(/^(?:estado de mi pedido|estado del pedido|seguimiento del pedido)$/.test(s)&&S.orders.length){
+      const order=S.orders[0]
+      return ok(command,`Pedido ${order.code}: ${STEPS[order.s]?.[1]||'estado desconocido'}. Total ${money(order.total)}.`)
+    }
+    if(/^(?:sigue|seguir|ver|abrir|ir a)?\s*(?:mi\s+)?(?:pedido|seguimiento)(?:\s+del pedido)?$/.test(s)){
+      setAssistantOpen(false);S.setM({t:'track'});return ok(command,'Abriendo el seguimiento de tu pedido.')
+    }
+    if(/^(?:accesibilidad|abrir accesibilidad|ver accesibilidad)$/.test(s)){
+      setAssistantOpen(false);S.setM({t:'a11y'});return ok(command,'Abriendo accesibilidad.')
+    }
+    const categoryQuery=s
+      .replace(/^(?:(?:quiero|por favor|puedes)\s+)?(?:(?:ir|ve|llevarme|llevame|entrar|entra|navegar|navega|abrir|abre|ver|muestrame)\s+(?:(?:a|al|la|el|los|las)\s+)?)*/,'')
+      .replace(/^(?:categoria|seccion)\s+/,'')
+    const category=CATS.find(([,name])=>norm(name)===categoryQuery)
+    if(category){setAssistantOpen(false);S.setM(null);S.go('cat',category[0]);return ok(command,'Mostrando '+category[1]+'.')}
+    if(intent?.id==='cart.open'){
+      setAssistantOpen(false);S.setM({t:'cart'});return ok(command,'Abriendo el carrito.')
+    }
+    if(intent?.id==='cart.checkout'){
+      if(S.view==='checkout')return fail(command,'Ya estás en el checkout. Di “siguiente paso” para continuar o “confirmar y pagar” al terminar.')
+      setAssistantOpen(false);S.setM(null);S.beginCheckout();return ok(command,'Abriendo el checkout de tres pasos.')
+    }
+    if(/^(?:abrir|ver|mostrar)?\s*(?:mi\s+)?seguimiento(?:\s+del pedido)?$/.test(s)||/^(?:abrir|ver|mostrar)?\s*(?:mi\s+)?pedido$/.test(s)){
+      setAssistantOpen(false);S.setM({t:'track'});return ok(command,'Abriendo el seguimiento de tu pedido.')
+    }
+    if(intent?.id==='cart.edit'){
+      if(!S.cart.length)return fail(command,'El carrito está vacío.')
+      const requested=Number(s.match(/\d+/)?.[0]||1)-1
+      const line=S.cart[requested]
+      if(!line)return fail(command,'No encontré ese artículo en el carrito.')
+      const product=P.find(item=>item.id===line.id)
+      if(!product)return fail(command,'No pude encontrar la ficha del producto para editarlo.')
+      setAssistantOpen(false);S.setM(null);S.startCartEdit(line,product);return ok(command,`Abriendo la edición de ${line.n}.`)
+    }
+    if(S.view==='product'||S.view==='checkout'){
       const result=productVoiceHandler.current?.(command)
       if(result)return result.error?fail(command,result.message):ok(command,result.message)
     }
@@ -134,15 +233,28 @@ export function VoiceProvider({children}){
       if(coupon.min&&S.sub<coupon.min)return fail(command,'El cupón requiere una compra mínima de '+money(coupon.min)+'.')
       S.setCoupon(code);return ok(command,'Cupón '+code+' aplicado.')
     }
-    if(/^(?:aumentar|aumenta|sumar|agregar una unidad a)\s+/.test(s)){
+    if(intent?.id==='cart.checkout'){
+      if(S.view==='checkout')return fail(command,'Ya estás en el checkout. Di “siguiente paso” para continuar.')
+      S.beginCheckout();return ok(command,'Abriendo el checkout seguro de tres pasos.')
+    }
+    if(intent?.id==='cart.edit'){
+      if(!S.cart.length)return fail(command,'El carrito está vacío.')
+      const requested=Number(s.match(/\d+/)?.[0]||1)-1
+      const line=S.cart[requested]
+      if(!line)return fail(command,'No encontré ese artículo en el carrito.')
+      const product=P.find(item=>item.id===line.id)
+      if(!product)return fail(command,'No pude encontrar la ficha del producto para editarlo.')
+      S.startCartEdit(line,product);return ok(command,`Abriendo la edición de ${line.n}.`)
+    }
+    if(intent?.id==='cart.increase'){
       const {match:item,ambiguous}=findCartMatch(command.replace(/^(?:aumentar|aumenta|sumar|agregar una unidad a)\s+/i,''))
       if(ambiguous)return fail(command,'Hay varias configuraciones de ese producto en el carrito. Di el nombre y sus opciones.')
-      if(item?.score>=.5){S.qty(item.item.k,1);return ok(command,'Una unidad más de '+item.item.n)}
+      if(item?.score>=.48){S.qty(item.item.k,1);return ok(command,'Una unidad más de '+item.item.n)}
     }
-    if(/^(?:disminuir|disminuye|restar|quitar una unidad (?:a|de))\s+/.test(s)){
+    if(intent?.id==='cart.decrease'){
       const {match:item,ambiguous}=findCartMatch(command.replace(/^(?:disminuir|disminuye|restar|quitar una unidad (?:a|de))\s+/i,''))
       if(ambiguous)return fail(command,'Hay varias configuraciones de ese producto en el carrito. Di el nombre y sus opciones.')
-      if(item?.score>=.5){S.qty(item.item.k,-1);return ok(command,'Una unidad menos de '+item.item.n)}
+      if(item?.score>=.48){S.qty(item.item.k,-1);return ok(command,'Una unidad menos de '+item.item.n)}
     }
     if(/^(?:eliminar|elimina|quita|quitar del carrito)\s+/.test(s)){
       const {match:item,ambiguous}=findCartMatch(command.replace(/^(?:eliminar|elimina|quita|quitar del carrito)\s+/i,''))
@@ -157,17 +269,17 @@ export function VoiceProvider({children}){
       return ok(command,`Pedido ${order.code}: ${STEPS[order.s]?.[1]||'estado desconocido'}. Total ${money(order.total)}.`)
     }
     if(/^(?:buscar|busca|ver)\s+locales?\s+(?:con\s+)?delivery$/.test(s)){
-      S.setVoiceLocaleQuery('');S.setVoiceLocaleDispatch('delivery');S.go('locales')
+      S.setM(null);S.setVoiceLocaleQuery('');S.setVoiceLocaleDispatch('delivery');S.go('locales')
       return ok(command,'Mostrando locales con delivery.')
     }
     if(/^(?:buscar|busca|ver)\s+locales?\s+(?:con\s+)?retiro$/.test(s)){
-      S.setVoiceLocaleQuery('');S.setVoiceLocaleDispatch('retiro');S.go('locales')
+      S.setM(null);S.setVoiceLocaleQuery('');S.setVoiceLocaleDispatch('retiro');S.go('locales')
       return ok(command,'Mostrando locales con retiro en tienda.')
     }
     const localSearch=s.match(/^(?:buscar|busca|encuentra|ver)\s+(?:el\s+)?local(?:es)?\s+(?:(?:en|de)\s+)?(.+)/)
     if(localSearch){
       const query=localSearch[1]
-      S.setVoiceLocaleQuery(query);S.go('locales');return ok(command,'Buscando locales en '+query)
+      S.setM(null);S.setVoiceLocaleQuery(query);S.go('locales');return ok(command,'Buscando locales en '+query)
     }
     const localSelection=s.match(/^(?:selecciona|elige)\s+(?:el\s+)?local\s+(.+)/)
     if(localSelection){
@@ -195,37 +307,45 @@ export function VoiceProvider({children}){
       setRecommendation({p:/\b(2|dos)\b/.test(s)?'2':undefined})
       return ok(command,'Recomendador listo. Elige personas y presupuesto.')
     }
-    if(/promociones para 2|promos para 2|promociones para dos|promos para dos/.test(s)){S.setVf('2');S.go('promos');return ok(command,'Promociones para 2')}
-    if(/^(?:ir a |abrir |ver )?(?:promos?(?: exclusivas)?|promociones(?: exclusivas)?)$/.test(s)){S.setVf('all');S.go('promos');return ok(command,'Promos exclusivas')}
-    if(/local/.test(s)){S.go('locales');return ok(command,'Abriendo locales')}
-    const category=CATS.find(([key,name])=>s===norm(name)||s===norm('ver '+name)||s===norm('ir a '+name)||s===norm('categoria '+name))
-    if(category){S.go('cat',category[0]);return ok(command,'Mostrando '+category[1])}
-    if(/^(?:ir a |abrir |ver )?menu$/.test(s)){S.go('menu');return ok(command,'Abriendo el menú')}
-    if(/sesion|ingresar/.test(s)){S.go('login');return ok(command,'Abriendo inicio de sesión')}
-    if(/favorit/.test(s)){S.go('favs');return ok(command,'Abriendo favoritos')}
-    if(/carrito/.test(s)){S.setM({t:'cart'});return ok(command,'Abriendo el carrito')}
+    if(/promociones para 2|promos para 2|promociones para dos|promos para dos/.test(s)){S.setM(null);S.setVf('2');S.go('promos');return ok(command,'Promociones para 2')}
+    if(/^(?:ir a |abrir |ver )?(?:promos?(?: exclusivas)?|promociones(?: exclusivas)?)$/.test(s)){S.setM(null);S.setVf('all');S.go('promos');return ok(command,'Promos exclusivas')}
+    if(/local/.test(s)){S.setM(null);S.go('locales');return ok(command,'Abriendo locales')}
+    if(/sesion|ingresar/.test(s)){S.setM(null);S.go('login');return ok(command,'Abriendo inicio de sesión')}
+    if(/favorit/.test(s)){S.setM(null);S.go('favs');return ok(command,'Abriendo favoritos')}
+    if(intent?.id==='cart.open'||/carrito/.test(s)){S.setM({t:'cart'});return ok(command,'Abriendo el carrito')}
     if(/pedido|segui/.test(s)){S.setM({t:'track'});return ok(command,'Abriendo seguimiento')}
-    if(/lealtad|puntos/.test(s)){S.go('loy');return ok(command,'Abriendo el programa de lealtad')}
+    if(/lealtad|puntos/.test(s)){S.setM(null);S.go('loy');return ok(command,'Abriendo el programa de lealtad')}
     if(/accesibilidad/.test(s)){S.setM({t:'a11y'});return ok(command,'Abriendo accesibilidad')}
-    if(/inicio|pagina principal/.test(s)){S.go('home');return ok(command,'Volviendo al inicio')}
     const explicitChoice=s.match(/^(?:elige|selecciona|abre|pulsa|presiona|haz clic en)\s+(.+)/)
     if(explicitChoice){
       const result=activateVisibleChoice(explicitChoice[1])
       if(result==='activated')return ok(command,'He activado '+explicitChoice[1])
       if(result==='ambiguous')return fail(command,'Hay varias opciones con ese nombre. Indica el nombre completo del producto o del local.')
     }
-    const matches=matchProduct(command),productMatch=matches[0]
-    if(productMatch&&productMatch.score>=.6&&matches[1]?.score===productMatch.score){
-      return fail(command,'Encontré varios productos parecidos. Di el nombre completo del producto para elegirlo.')
-    }
-    if(productMatch&&productMatch.score>=.6&&(/^(agregar|agrega|anadir|anade|pon|personalizar|configurar|quiero|elige|selecciona|escoge|abrir|ver)\s+/.test(s)||productMatch.score>=.85)){
-      S.openProduct(productMatch.item)
-      return ok(command,'Abriendo '+productMatch.item.n+'. Te guiaré para personalizarlo.')
-    }
     if(/^(buscar|busca|encuentra)\s+/.test(s)){
       const query=command.replace(/^(buscar|busca|encuentra)\s*/i,'')
+      const ranked=rankProducts(query,P,.3).slice(0,4)
       S.setQ(query);S.setSq(true);S.setM(null)
-      return ok(command,'Buscando '+query)
+      if(!ranked.length)return fail(command,'No encontré ese producto. Abre el menú completo o prueba otra palabra.')
+      return ok(command,ranked.length>1?`Buscando ${query}. Las coincidencias más cercanas son: ${ranked.map(result=>result.item.n).join(', ')}.`:`Buscando ${query}. Encontré ${ranked[0].item.n}.`)
+    }
+    const productAction=intent?.id==='product.open'
+    const productQuery=s.replace(/^(agregar|agrega|anadir|anade|pon|personalizar|configurar|quiero|me gustaria|elige|selecciona|escoge|abre|abrir|muestrame|ver)\s+(?:el\s+)?/,'')
+    const ranked=rankProducts(productQuery,P,.3),productMatch=ranked[0]
+    if(productMatch&&(productAction||productMatch.score>=.88)){
+      const candidates=ranked.filter(result=>result.score>=Math.max(.3,productMatch.score-.14)).slice(0,4)
+      if(candidates.length>1&&productMatch.score-candidates[1].score<.14){
+        setAmbiguity({query:command,items:candidates})
+        return ok(command,`Encontré estas opciones similares: ${candidates.map((result,index)=>`${index+1}, ${result.item.n}`).join('; ')}. ¿Cuál deseas abrir? Puedes decir “la segunda”, escribir el nombre o tocar una opción.`)
+      }
+      if(productMatch.score>=.55){
+        setAmbiguity(null);S.setM(null);S.openProduct(productMatch.item)
+        return ok(command,`Abriendo ${productMatch.item.n}. ${productStartPrompt(productMatch.item)}`)
+      }
+    }
+    if(productAction){
+      const suggestions=ranked.slice(0,3).map(result=>result.item.n)
+      return fail(command,suggestions.length?`No encontré una coincidencia clara. Quizá buscabas ${suggestions.join(', ')}. Elige desde la lista o busca en el menú.`:'No encontré ese producto. Prueba otra frase o abre el menú completo.')
     }
     return fail(command,S.view==='product'
       ?'No entendí ese paso. Puedes decir “opciones de hamburguesa”, “hamburguesa mediana”, “siguiente paso” o “agregar al carrito”.'
@@ -236,7 +356,9 @@ export function VoiceProvider({children}){
     handsFreeRef.current=false
     replyPending.current=false
     processingUtterance.current=false
+    greetingPending.current=false
     clearTimeout(restartTimer.current)
+    clearTimeout(startTimer.current)
     const recognition=rec.current
     rec.current=null
     setHandsFree(false)
@@ -250,43 +372,80 @@ export function VoiceProvider({children}){
     if(!Recognition){setVst('error:unsupported');setFb('Este navegador no ofrece reconocimiento de voz. Usa el comando escrito o prueba Chrome/Edge.');return false}
     setFb('');setVst('processing')
     const recognition=new Recognition()
-    recognition.lang='es-PE'
+    let started=false
+    recognition.lang=languageFallbackAttempted.current?'es-ES':'es-PE'
     recognition.continuous=continuous
     recognition.interimResults=false
     recognition.maxAlternatives=1
-    recognition.onstart=()=>{setVst('listening');setFb('')}
+    recognition.onstart=()=>{
+      if(!handsFreeRef.current)return
+      started=true
+      clearTimeout(startTimer.current)
+      setVst('listening');setFb('')
+      if(greetingPending.current){
+        greetingPending.current=false
+        announce('Te estoy escuchando. Di “abre el menú” para navegar o menciona el combo que quieres personalizar.')
+      }
+    }
     recognition.onresult=event=>{
       if(processingUtterance.current)return
       const transcript=event.results?.[event.resultIndex]?.[0]?.transcript?.trim()
-      if(!transcript){setVst('error:no-speech');setFb('No detecté palabras. Inténtalo otra vez o escribe tu comando.');return}
+      if(!transcript){setVst('error:no-speech');setFb('No detecté palabras. Acércate al micrófono, habla después del indicador “Escuchando” o escribe tu comando.');return}
+      setLastTranscript(transcript)
       processingUtterance.current=true
       if(handsFreeRef.current)pauseHandsFree()
       runR.current(transcript)
     }
     recognition.onerror=event=>{
       if(!handsFreeRef.current)return
+      clearTimeout(startTimer.current)
       const messages={
         'not-allowed':'El permiso del micrófono está bloqueado. Habilítalo en los permisos del sitio.',
         'service-not-allowed':'El servicio de reconocimiento de voz está bloqueado por el navegador.',
         'audio-capture':'No se detectó un micrófono disponible.',
         'network':'No se pudo conectar al servicio de reconocimiento de voz. Revisa la conexión o usa el comando escrito.',
         'no-speech':'No detecté voz. Mantendré la escucha activa.',
-        'language-not-supported':'El navegador no admite reconocimiento en español de Perú.'
+        'language-not-supported':languageFallbackAttempted.current
+          ?'El navegador no admite reconocimiento en español. Usa el comando escrito.'
+          :'El navegador no admite español de Perú. Intentaré reconocimiento en español de España.'
       }
       setVst('error:'+event.error)
-      setFb(messages[event.error]||'Falló el reconocimiento de voz ('+event.error+'). Puedes escribir el comando.')
-      if(['not-allowed','service-not-allowed','audio-capture','language-not-supported','network'].includes(event.error))disableHandsFree(false)
+      const message=messages[event.error]||'Falló el reconocimiento de voz ('+event.error+'). Puedes escribir el comando.'
+      setFb(message)
+      if(event.error==='language-not-supported'&&!languageFallbackAttempted.current){
+        languageFallbackAttempted.current=true
+      }else if(['not-allowed','service-not-allowed','audio-capture','language-not-supported','network'].includes(event.error))disableHandsFree(false)
+      if(event.error!=='aborted')announce(message)
     }
     recognition.onend=()=>{
+      clearTimeout(startTimer.current)
       if(rec.current===recognition)rec.current=null
       if(handsFreeRef.current&&!replyPending.current)scheduleRestart()
       else if(!handsFreeRef.current)setVst(state=>state==='listening'?'idle':state)
     }
     rec.current=recognition
-    try{recognition.start();return true}
+    try{
+      recognition.start()
+      if(!started){
+        startTimer.current=setTimeout(()=>{
+          if(started||rec.current!==recognition)return
+          rec.current=null
+          handsFreeRef.current=false
+          replyPending.current=false
+          setHandsFree(false)
+          try{recognition.abort()}catch(error){setFb('No se pudo detener el micrófono: '+error.message)}
+          const message='El navegador no inició la escucha. Revisa el permiso del micrófono, usa Chrome o Edge, o escribe tu instrucción.'
+          setVst('error:timeout')
+          setFb(message)
+          speak(message)
+        },10000)
+      }
+      return true
+    }
     catch(error){
-      rec.current=null;setVst('error:start')
+      rec.current=null;greetingPending.current=false;setVst('error:start')
       setFb('No se pudo iniciar el micrófono. Revisa los permisos del navegador y vuelve a intentar.')
+      speak('No se pudo iniciar el micrófono. Revisa los permisos del navegador o usa el campo de texto.')
       return false
     }
   }
@@ -296,6 +455,7 @@ export function VoiceProvider({children}){
     handsFreeRef.current=true
     replyPending.current=false
     processingUtterance.current=false
+    greetingPending.current=true
     setHandsFree(true)
     const started=startRecognition(true)
     if(!started){handsFreeRef.current=false;setHandsFree(false)}
@@ -304,10 +464,11 @@ export function VoiceProvider({children}){
   useEffect(()=>()=> {
     handsFreeRef.current=false
     clearTimeout(restartTimer.current)
+    clearTimeout(startTimer.current)
     if(rec.current)rec.current.abort()
     rec.current=null
   },[])
-  return <Ctx.Provider value={{vst,fb,history,run,handsFree,setHandsFreeMode,speakResponse:announce,stopVoicePlayback,pauseVoicePlayback,recommendation,registerProductVoiceHandler}}>
+  return <Ctx.Provider value={{vst,fb,lastTranscript,history,run,handsFree,setHandsFreeMode,speakResponse:announce,stopVoicePlayback,pauseVoicePlayback,recommendation,ambiguity,chooseAmbiguousProduct,assistantOpen,setAssistantOpen,registerProductVoiceHandler,registerViewVoiceHandler}}>
     {children}
   </Ctx.Provider>
 }

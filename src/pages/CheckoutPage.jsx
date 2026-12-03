@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../context/StoreContext'
+import { useVoice } from '../context/VoiceContext'
 import { LOC } from '../data/locales'
 import { money, norm, P } from '../data/products'
 import AppIcon from '../components/AppIcon'
@@ -81,6 +82,7 @@ function PurchaseSummary({store}){
 
 function CheckoutPage(){
   const store=useStore()
+  const{registerViewVoiceHandler}=useVoice()
   const{ad,user,cart,ship,total,completeCheckout,busy,setBusy,setAd}=store
   const[step,setStep]=useState(1)
   const[email,setEmail]=useState(user?.e||'')
@@ -111,6 +113,7 @@ function CheckoutPage(){
   const[dragging,setDragging]=useState(false)
   const mapRef=useRef(null)
   const dragOrigin=useRef(LIMA_CENTER)
+  const voiceHandlerRef=useRef(null)
 
   const emailValid=isValidEmail(email)
   const selectedLocal=PICKUP_LOCALES.find(local=>String(local[0])===localCode)||PICKUP_LOCALES[0]
@@ -280,6 +283,51 @@ function CheckoutPage(){
       if(!code)setPaymentStatus('No se pudo completar el pedido. Revisa tu carrito e inténtalo nuevamente.')
     },900)
   }
+
+  voiceHandlerRef.current=command=>{
+    const spoken=norm(command)
+    const success=message=>({message})
+    const error=message=>({message,error:true})
+    if(/^(siguiente|paso siguiente|continuar|avanzar)( paso)?$/.test(spoken)){
+      if(step===1){if(!emailValid)return error('Escribe un correo válido antes de continuar.');continueFromOrder();return success('Avanzando al paso de envío.')}
+      if(step===2){if(!step2Valid)return error('Completa la dirección o elige un local antes de continuar.');continueFromDelivery();return success('Avanzando a revisar y confirmar la compra.')}
+      return error('Estás en el último paso. Elige un método de pago o di “confirmar y pagar”.')
+    }
+    if(/^(anterior|paso anterior|volver a envio|volver al pedido)$/.test(spoken)){
+      if(step===3){setStep(2);return success('Volviendo al paso de envío.')}
+      if(step===2){setStep(1);return success('Volviendo a los datos del pedido.')}
+      return error('Ya estás en el primer paso del checkout.')
+    }
+    if(/^(?:mi )?correo(?: electronico)?(?: es)?\s+/.test(spoken)){
+      const nextEmail=String(command).replace(/^(?:mi )?correo(?: electrónico)?(?: es)?\s+/i,'').trim()
+      setEmail(nextEmail);setEmailTouched(true)
+      return isValidEmail(nextEmail)?success('Correo actualizado a '+nextEmail+'.'):error('Ese correo no parece válido. Escríbelo con el formato nombre@correo.com.')
+    }
+    const addressMatch=String(command).match(/^(?:mi\s+)?direcci[oó]n(?:\s+es)?\s+(.+)/i)
+    if(addressMatch){
+      chooseDelivery('delivery');updateAddress(addressMatch[1].trim())
+      return success('Dirección de delivery actualizada.')
+    }
+    if(/^(usar mi ubicacion actual|mi ubicacion)$/.test(spoken)){
+      chooseDelivery('delivery');useCurrentLocation()
+      return success('Solicitando tu ubicación actual. Si no está disponible, usaré una referencia de Lima para que puedas corregirla.')
+    }
+    if(/^(delivery|delivery a domicilio)$/.test(spoken)){chooseDelivery('delivery');return success('Delivery a domicilio seleccionado.')}
+    if(/^(retiro|retiro en tienda|recoger en tienda)$/.test(spoken)){chooseDelivery('retiro');return success('Retiro en tienda seleccionado.')}
+    if(/^(tarjeta|tarjeta de credito|tarjeta de debito|pagar con tarjeta|elegir tarjeta)$/.test(spoken)){setMethod('card');return success('Pago con tarjeta seleccionado.')}
+    if(/^(yape|plin|pagar con yape|pagar con plin|elegir yape|elegir plin)$/.test(spoken)){setMethod('wallet');setWallet(spoken.includes('plin')?'Plin':'Yape');return success('Pago con '+(spoken.includes('plin')?'Plin':'Yape')+' seleccionado.')}
+    if(/^(efectivo|pago efectivo|pagar en efectivo|contra entrega)$/.test(spoken)){setMethod('delivery');setCashType('efectivo');return success('Pago en efectivo contra entrega seleccionado.')}
+    if(/^(pos|pago con pos|pos contra entrega)$/.test(spoken)){setMethod('delivery');setCashType('pos');return success('Pago con POS contra entrega seleccionado.')}
+    if(/^(confirmar y pagar|confirmar pago|confirmar compra)$/.test(spoken)){
+      if(step!==3)return error('Primero completa los pasos del correo y envío.')
+      const issue=validatePayment()
+      if(issue)return error(issue)
+      confirmPurchase({preventDefault:()=>{}})
+      return success('Procesando pago de demostración. No se realizará un cobro real.')
+    }
+    return null
+  }
+  useEffect(()=>registerViewVoiceHandler(command=>voiceHandlerRef.current?.(command)),[registerViewVoiceHandler])
 
   const cardErrors=emailTouched&&!emailValid
   const mapHref=`https://www.openstreetmap.org/?mlat=${coordinates.lat}&mlon=${coordinates.lon}#map=16/${coordinates.lat}/${coordinates.lon}`

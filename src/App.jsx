@@ -6,6 +6,7 @@ import Header from './components/Header'
 import Footer from './components/Footer'
 import Fabs from './components/Fabs'
 import ModalHost from './components/ModalHost'
+import VoiceAssistant from './components/VoiceAssistant'
 import Home from './pages/Home'
 import MenuPage from './pages/MenuPage'
 import Promos from './pages/Promos'
@@ -21,16 +22,17 @@ import { stopSpeaking, useA11y } from './context/A11yContext'
 const PAGES={home:Home,menu:MenuPage,cat:MenuPage,promos:Promos,favs:Favs,locales:Locales,login:Login,loy:Lealtad,product:ProductBuilderPage,checkout:CheckoutPage}
 
 function Shell(){
-  const{view,q,setM,toasts}=useStore(),{a}=useA11y(),{speakResponse}=useVoice()
+  const{view,q,setM,toasts}=useStore(),{a}=useA11y(),{speakResponse,handsFree}=useVoice()
   useEffect(()=>{const k=e=>{if(e.altKey&&e.key.toLowerCase()==='a'){e.preventDefault();setM({t:'a11y'})}};document.addEventListener('keydown',k);return()=>document.removeEventListener('keydown',k)},[setM])
   useEffect(()=>{
-    if(!a.hoverRead)return
+    if(!a.hoverRead||handsFree)return
     let timer,lastPointerTarget,lastFocusTarget
     const readTarget=e=>{
       if(!(e.target instanceof Element))return
+      if(e.target.closest('#voice-assistant,[aria-live="polite"],[aria-live="assertive"],[role="status"],[role="alert"]'))return
       const scope=e.target.closest('[role="dialog"][aria-modal="true"]')||e.target.closest('#main')
       if(!scope)return
-      const target=e.target.closest('[data-speech-read]')||e.target.closest('h1,h2,h3,h4,p,a,button,input,label,summary,li,[role="status"],[role="alert"],img:not([aria-hidden="true"])')
+      const target=e.target.closest('[data-speech-read]')||e.target.closest('h1,h2,h3,h4,p,a,button,input,label,summary,li,img:not([aria-hidden="true"])')
       if(!target||!scope.contains(target))return
       if(e.type==='pointerover'&&target===lastPointerTarget)return
       if(e.type==='focusin'&&target===lastFocusTarget)return
@@ -45,13 +47,13 @@ function Shell(){
     document.addEventListener('pointerover',readTarget)
     document.addEventListener('focusin',readTarget)
     return()=>{window.clearTimeout(timer);stopSpeaking(false);document.removeEventListener('pointerover',readTarget);document.removeEventListener('focusin',readTarget)}
-  },[a.hoverRead,speakResponse])
+  },[a.hoverRead,handsFree,speakResponse])
   const Page=q.trim()?SearchResults:PAGES[view]
   return <>
     <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:bg-sun focus:text-black focus:p-2 z-50">Saltar al contenido</a>
     <Header/>
     <main id="main" tabIndex={-1} className="outline-none min-h-[60vh]"><Page/></main>
-    <Footer/><Fabs/><ModalHost/>
+    <Footer/><Fabs/><ModalHost/><VoiceAssistant/>
     <div className="fixed left-3 bottom-3 z-[60] flex flex-col gap-2" role="status" aria-live="polite">
       {toasts.map(t=><div key={t.id} className="bg-neutral-900 text-white border-2 border-white rounded-lg px-4 py-2 font-bold max-w-xs">{t.x}</div>)}
     </div>

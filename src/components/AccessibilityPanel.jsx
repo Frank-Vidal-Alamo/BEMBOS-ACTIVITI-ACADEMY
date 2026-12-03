@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useStore } from '../context/StoreContext'
 import { useA11y } from '../context/A11yContext'
 import { useVoice } from '../context/VoiceContext'
-import VoiceAssistant from './VoiceAssistant'
 import Modal from './Modal'
 import AppIcon from './AppIcon'
 
@@ -17,7 +16,12 @@ const TG=[['sp','Espaciado de lectura ampliado'],['hl','Fuente de alta legibilid
 
 export default function AccessibilityPanel(){
   const{setM,toast}=useStore(),{a,setA,reset,reading}=useA11y()
-  const{handsFree,setHandsFreeMode,speakResponse,pauseVoicePlayback,stopVoicePlayback}=useVoice()
+  const{handsFree,vst,fb,lastTranscript,setHandsFreeMode,stopVoicePlayback,setAssistantOpen}=useVoice()
+  const voiceStatus=fb|| (handsFree
+    ?vst==='processing'?'Conectando con el micrófono…'
+      :vst==='listening'?'Te estoy escuchando. Habla ahora; no hace falta volver a pulsar.'
+        :'Escucha continua activa.'
+    :'La escucha está apagada. Pulsa “Hablar con el asistente” y permite el micrófono cuando el navegador lo solicite.')
   const[audit,setAudit]=useState({status:'idle',violations:[],passes:0,incomplete:0,error:''})
   const auditPage=async()=>{
     setAudit({status:'running',violations:[],passes:0,incomplete:0,error:''})
@@ -29,15 +33,6 @@ export default function AccessibilityPanel(){
       setAudit({status:'error',violations:[],passes:0,incomplete:0,error:error instanceof Error?error.message:'No se pudo ejecutar axe-core.'})
     }
   }
-  const say=()=>{
-    const activeBlock=document.getElementById('product-review-title')?.closest('section')
-      ||document.getElementById('product-step-title')?.closest('section')
-      ||document.getElementById('scale-title')?.closest('section')
-    const text=(activeBlock?.innerText||document.getElementById('main')?.innerText||'').trim().slice(0,2500)
-    if(!text){speakResponse('');return}
-    speakResponse(text)
-  }
-  const pause=()=>pauseVoicePlayback()
   return <Modal t="Accesibilidad" x={()=>setM(null)}>
     <section aria-labelledby="color-title">
       <h3 id="color-title" className="font-extrabold mt-2">Daltonismo y contraste</h3>
@@ -59,29 +54,29 @@ export default function AccessibilityPanel(){
     </section>
     <section aria-labelledby="speech-title">
       <h3 id="speech-title" className="font-extrabold mt-4">Lectura en voz alta</h3>
-      <label className="a11y-toggle a11y-toggle--reader mt-3">
-        <input type="checkbox" checked={a.hoverRead} onChange={()=>setA({...a,hoverRead:!a.hoverRead})} aria-describedby="hover-read-help"/>
-        <span>
-          <span className="block font-extrabold">Leer solo el elemento bajo el puntero o el foco</span>
-          <span id="hover-read-help" className="block text-xs text-muted">Activado: lee únicamente el elemento señalado; no recorre ni lee toda la página automáticamente.</span>
-        </span>
-        <span className="a11y-reader-state" aria-hidden="true">{a.hoverRead?'Activado':'Desactivado'}</span>
-      </label>
-      <p className="mt-2 text-sm text-muted">La lectura automática interrumpe el audio anterior al cambiar de elemento. «Reproducir» es manual: lee el paso, el resumen o el visor de producto actual. Esta ayuda complementa, pero no sustituye, un lector de pantalla.</p>
-      <div className="flex flex-wrap gap-2 my-2">
-        <button className="chip inline-flex items-center gap-1.5" onClick={say}><AppIcon name="Play" size={15}/>Reproducir</button>
-        <button className="chip inline-flex items-center gap-1.5" onClick={pause}><AppIcon name="Pause" size={15}/>Pausar / reanudar</button>
-        <button className="chip inline-flex items-center gap-1.5" onClick={stopVoicePlayback}><AppIcon name="Square" size={13}/>Detener</button>
+      <p className="mt-2 text-sm text-muted">Activa la escucha continua una vez; el asistente seguirá escuchando entre comandos hasta que la detengas. El navegador solicitará permiso para usar el micrófono.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="btn inline-flex min-h-11 items-center gap-2" aria-pressed={handsFree} onClick={()=>{
+          if(handsFree){setAssistantOpen(true);setM(null);return}
+          setHandsFreeMode(true)
+          setAssistantOpen(true)
+          setM(null)
+        }}>
+          <AppIcon name="Mic" size={18}/>
+          {handsFree?'Abrir asistente · escucha activa':'Hablar con el asistente'}
+        </button>
+        {handsFree&&<button type="button" className="ghost inline-flex min-h-11 items-center gap-2" onClick={()=>setHandsFreeMode(false)}>
+          <AppIcon name="MicOff" size={18}/>Detener escucha
+        </button>}
       </div>
+      <p className="mt-2 text-sm text-muted">Activa la escucha una vez y espera a oír “Te estoy escuchando”. No necesitas pulsar el botón entre comandos. La lectura al puntero o al enfocar se pausa durante la escucha para no interrumpir las respuestas del asistente.</p>
+      <p className="a11y-reader-status" role={vst.startsWith('error')?'alert':'status'} aria-live={vst.startsWith('error')?'assertive':'polite'}>
+        {voiceStatus}
+      </p>
+      {lastTranscript&&<p className="mt-2 text-sm" role="status" aria-live="polite"><b>Última frase reconocida:</b> “{lastTranscript}”.</p>}
+      <p className="mt-2 text-sm text-muted">Si el micrófono o el servicio de voz no está disponible, aquí aparecerá el motivo y podrás usar el campo de texto del asistente. Para combos similares, puedes decir “la primera”, “la segunda” o el nombre completo.</p>
+      <p className="mt-2 text-sm text-muted">La lectura al enfocar y la velocidad se controlan desde el panel compacto del asistente de voz.</p>
       <p className="a11y-reader-status" role="status" aria-live="polite">{reading}</p>
-    </section>
-    <section aria-labelledby="handsfree-title" className="mt-5 border-t border-line pt-4">
-      <h3 id="handsfree-title" className="font-extrabold">Asistente de voz en toda la página</h3>
-      <p className="text-sm text-muted mt-1">Activa la escucha manos libres solo cuando quieras. No tendrás que pulsar para hablar en cada instrucción; se mantiene activa hasta que la detengas, cierres la página o el navegador informe un error. Requiere permiso del micrófono y puede necesitar conexión a internet.</p>
-      <button type="button" className="btn btn-sun mt-3 inline-flex items-center gap-2" aria-pressed={handsFree} onClick={()=>setHandsFreeMode(!handsFree)}>
-        <AppIcon name={handsFree?'Square':'Mic'} size={16}/>{handsFree?'Detener escucha manos libres':'Activar escucha manos libres'}
-      </button>
-      <VoiceAssistant/>
     </section>
     <section aria-labelledby="audit-title" className="mt-5 border-t border-line pt-4">
       <h3 id="audit-title" className="font-extrabold">Auditoría de accesibilidad</h3>

@@ -1,72 +1,92 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useStore } from '../context/StoreContext'
+import { useA11y } from '../context/A11yContext'
 import { useVoice } from '../context/VoiceContext'
-import { P, money } from '../data/products'
 import AppIcon from './AppIcon'
 
-const PPL=[['1','1 persona'],['2','2 personas'],['3','3 o más']],BUD=[['20','Hasta S/ 20'],['35','Hasta S/ 35'],['999','Sin límite']],PF=[['clasico','Clásico'],['sinpicante','Sin picante'],['compartir','Compartir']]
-const Q=['Ir al inicio','Ir al menú','Ver hamburguesas','Ver combos','Promos Exclusivas','Promociones para 2','Abrir locales','Delivery','Retiro en tienda','Buscar local Miraflores','Iniciar sesión','Ver favoritos','Abrir carrito','Seguir mi pedido','Activar alto contraste','Aumentar texto','Opciones visibles']
-const label=(st,handsFree)=>{
-  if(st.startsWith('error'))return 'Error de reconocimiento de voz.'
-  if(st==='listening')return handsFree?'Escucha manos libres activa. Di una instrucción.':'Escuchando…'
-  if(st==='processing')return 'Procesando tu instrucción…'
-  if(st==='done')return handsFree?'Ejecutado. La escucha se reanudará al terminar la respuesta.':'Ejecutado.'
-  return handsFree?'Preparando escucha manos libres…':'Listo. Activa la escucha en este panel de accesibilidad.'
-}
+const BASE_ACTIONS=[
+  ['Inicio','House'],['Menú','UtensilsCrossed'],['Promos','BadgePercent'],
+  ['Locales','MapPin'],['Abrir carrito','ShoppingCart'],['Sigue mi pedido','Bike']
+]
 
 export default function VoiceAssistant(){
-  const{openProduct,view,product}=useStore(),{vst,fb,history,run,handsFree,recommendation}=useVoice()
-  const[tx,setTx]=useState(''),[r,setR]=useState({})
-  const customizing=view==='product'&&product
-  const isCombo=customizing&&['black','epica','combos','promos','menus'].includes(product.c)
-  const productCommands=isCombo
-    ?['Opciones de hamburguesa','Hamburguesa regular','Hamburguesa mediana','Hamburguesa grande','Opciones de papas','Papas regulares','Papas medianas','Papas grandes','Opciones de bebidas','Inca Kola Zero','Siguiente paso','Revisar resumen','Agregar al carrito']
-    :['Opciones','Elegir regular','Elegir mediana','Elegir grande','Agregar al carrito']
-  const res=r.p&&r.b?P.filter(p=>p.p<=+r.b
-    &&(r.p==='2'?p.t==='2':r.p==='3'?p.t==='C':!p.t&&['black','combos','hamb','menus'].includes(p.c))
-    &&!(r.f==='sinpicante'&&p.ing.some(i=>/aji/.test(i)))
-    &&!(r.f==='clasico'&&r.p==='1'&&/Extrema|Doble/.test(p.n))).slice(0,3):null
-  useEffect(()=>{
-    if(recommendation)setR(current=>({...current,...recommendation}))
-  },[recommendation])
-  const Opt=(k,L)=><div className="flex flex-wrap gap-2 my-2" role="group">{L.map(([v,l])=><button type="button" key={v} className="chip" aria-pressed={r[k]===v} onClick={()=>setR({...r,[k]:v})}>{l}</button>)}</div>
-  return <section id="voice-assistant" className="mt-4 rounded-xl border border-line bg-card p-3" aria-labelledby="voice-title">
-    <header className="mb-3">
-      <div><h3 id="voice-title" className="font-extrabold">Asistente Bembos</h3><p className="text-xs">Navega, busca productos y personaliza sin salir de la página.</p></div>
-    </header>
-    <div className="voice-status flex items-center justify-between gap-3 p-3 rounded-xl">
-      <p className="text-sm font-bold" role="status" aria-live="polite">{label(vst,handsFree)}</p>
-      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold" aria-label={handsFree?'Escucha manos libres activada':'Escucha manos libres desactivada'}>
-        <AppIcon name={handsFree?'Mic':'MicOff'} size={16}/>{handsFree?'Activa':'Pausada'}
-      </span>
+  const store=useStore(),{a,setA,reading}=useA11y()
+  const{vst,fb,history,run,handsFree,setHandsFreeMode,ambiguity,chooseAmbiguousProduct,pauseVoicePlayback,stopVoicePlayback,assistantOpen,setAssistantOpen}=useVoice()
+  const[command,setCommand]=useState('')
+  const isCustomizing=store.view==='product'&&store.product
+  const actions=store.view==='checkout'
+    ?[['Siguiente paso','ChevronRight'],['Paso anterior','ChevronLeft'],['Tarjeta','CreditCard'],['Pagar con Yape','Wallet'],['Pago efectivo','Banknote']]
+    :isCustomizing
+      ?[['Opciones de hamburguesa','Sandwich'],['Opciones de papas','ShoppingBasket'],['Siguiente paso','ChevronRight'],['Revisar resumen','ReceiptText'],['Agregar al carrito','ShoppingCart']]
+      :store.m?.t==='cart'
+        ?[['Aplicar cupón BEMBOS10','TicketPercent'],['Ver resumen del carrito','ShoppingCart'],['Ir a pagar','CreditCard']]
+        :BASE_ACTIONS
+  const submit=event=>{
+    event.preventDefault()
+    if(!command.trim())return
+    run(command);setCommand('')
+  }
+  const toggleListening=()=>{
+    const enabled=!handsFree
+    const started=setHandsFreeMode(enabled)
+    if(enabled&&started)setA(current=>({...current,hoverRead:true}))
+  }
+  const chooseRate=event=>setA(current=>({...current,speechRate:Number(event.target.value)}))
+  const stateLabel={
+    idle:'Listo. Escribe una instrucción o activa la voz.',
+    listening:'Escuchando… Puedes hablar o escribir.',
+    processing:'Procesando la instrucción…',
+    done:'Acción ejecutada.',
+    'error:unsupported':'El navegador no admite voz. Usa el campo de texto.',
+    'error:insecure':'La voz requiere HTTPS o localhost. Usa el campo de texto.'
+  }
+  const status=stateLabel[vst]|| (vst.startsWith('error')?'No se pudo completar la acción. Escribe tu instrucción o usa una acción rápida.':stateLabel.idle)
+  const liveStatus=handsFree
+    ?vst==='processing'?'Conectando con el micrófono…'
+      :vst==='listening'?'Te estoy escuchando. Habla cuando quieras.'
+        :fb||'Escucha continua activa.'
+    :fb||status
+
+  if(!assistantOpen)return null
+
+  return <aside id="voice-assistant" className="voice-dock" aria-label="Asistente de voz Bembos">
+    <div className="voice-dock__heading">
+      <span className="voice-dock__brand"><AppIcon name="Mic" size={17}/>Asistente</span>
+      <span className="voice-dock__status" role={vst.startsWith('error')?'alert':'status'} aria-live={vst.startsWith('error')?'assertive':'polite'}>{liveStatus}</span>
+      <button type="button" className="voice-dock__close" onClick={()=>setAssistantOpen(false)} aria-label="Minimizar asistente; la escucha continua seguirá activa">
+        <AppIcon name="Minus" size={18}/><span className="sr-only">Minimizar</span>
+      </button>
+      <button type="button" className="voice-dock__mic" aria-pressed={handsFree} onClick={toggleListening} aria-label={handsFree?'Detener escucha manos libres':'Activar escucha manos libres'}>
+        <AppIcon name={handsFree?'Mic':'MicOff'} size={18}/><span>{handsFree?'Detener voz':'Activar voz continua'}</span>
+      </button>
     </div>
-    <p className="text-xs text-muted mt-1">Activa o detén la escucha desde el control de voz de este panel. El reconocimiento depende del navegador, el permiso del micrófono y la conexión; también puedes escribir.</p>
-    <form onSubmit={e=>{e.preventDefault();if(tx.trim()){run(tx);setTx('')}}}>
-      <label htmlFor="cmd" className="font-bold text-sm block mt-3">Escribe una instrucción</label>
-      <div className="flex gap-2"><input id="cmd" className="field" value={tx} onChange={e=>setTx(e.target.value)} placeholder={customizing?'Ej.: hamburguesa mediana o siguiente paso':'Ej.: abrir carrito o elegir Combo Extrema Black'}/><button className="btn" type="submit">Enviar</button></div>
+    <form className="voice-dock__form" onSubmit={submit}>
+      <label htmlFor="voice-command" className="sr-only">Escribe una instrucción para el asistente</label>
+      <input id="voice-command" className="field" value={command} onChange={event=>setCommand(event.target.value)} placeholder={isCustomizing?'Ej.: hamburguesa mediana, siguiente paso':'Ej.: abrir menú, buscar combo A lo pobre'}/>
+      <button type="submit" className="btn voice-dock__send">Enviar</button>
     </form>
-    {fb&&<p className="font-bold my-2" role={vst.startsWith('error')?'alert':'status'} aria-live="polite">{fb}</p>}
-    <section aria-label="Historial de comandos" className="my-3">
-      <h4 className="font-extrabold">Conversación reciente</h4>
-      {history.length?<ol className="voice-history mt-2" aria-live="polite" aria-relevant="additions">{history.map((h,i)=><li key={i}><p className="text-xs font-bold text-muted">Tú · {h.command}</p><p>{h.response}</p></li>)}</ol>:<p className="text-sm text-muted mt-1">Las instrucciones y respuestas aparecerán aquí.</p>}
-    </section>
-    {customizing&&<section className="my-3 rounded-xl border-2 border-brand bg-soft p-3" aria-labelledby="voice-customize-title">
-      <h4 id="voice-customize-title" className="font-extrabold">Te ayudo a personalizar {product.n}</h4>
-      <p className="mt-1 text-sm">Di o escribe una opción, por ejemplo “hamburguesa mediana”. También puedes pedir las opciones, avanzar, revisar el resumen o agregar al carrito. Si el micrófono no está disponible, usa estos botones.</p>
-      <div className="flex flex-wrap gap-2 mt-2" aria-label="Comandos para personalizar">
-        {productCommands.map(command=><button type="button" key={command} className="chip" onClick={()=>run(command)}>{command}</button>)}
-      </div>
+    <div className="voice-dock__actions" aria-label="Acciones rápidas">
+      {actions.map(([label,icon])=><button type="button" className="voice-dock__action" key={label} onClick={()=>run(label)}><AppIcon name={icon} size={15}/><span>{label}</span></button>)}
+      {isCustomizing&&<button type="button" className="voice-dock__action" onClick={()=>run('Hamburguesa mediana')}><AppIcon name="Check" size={15}/><span>Elegir mediana</span></button>}
+    </div>
+    <div className="voice-dock__tools">
+      <label className="voice-dock__reader">
+        <input type="checkbox" checked={a.hoverRead} onChange={()=>setA(current=>({...current,hoverRead:!current.hoverRead}))}/>
+        <span>Leer al enfocar</span>
+      </label>
+      <button type="button" className="voice-dock__tool" onClick={pauseVoicePlayback} aria-label="Pausar o reanudar lectura"><AppIcon name="Pause" size={15}/>Pausar</button>
+      <button type="button" className="voice-dock__tool" onClick={stopVoicePlayback} aria-label="Detener lectura"><AppIcon name="Square" size={14}/>Detener</button>
+      <label className="voice-dock__rate"><span>Velocidad</span><select aria-label="Velocidad de lectura" value={a.speechRate||1} onChange={chooseRate}><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label>
+    </div>
+    <p className="voice-dock__reading" aria-live="polite">{reading}</p>
+    {ambiguity?.items?.length>0&&<section className="voice-dock__ambiguity" aria-labelledby="voice-choices-title" aria-live="polite">
+      <h2 id="voice-choices-title" className="font-extrabold">Encontré estas opciones similares. ¿Cuál deseas abrir?</h2>
+      <ol>{ambiguity.items.map((match,index)=><li key={match.item.id}><button type="button" onClick={()=>chooseAmbiguousProduct(match.item.id)}><span>{index+1}.</span> {match.item.n}</button></li>)}</ol>
+      <p className="text-xs text-muted">Di “la primera”, “la segunda”, escribe el nombre o selecciona una opción.</p>
     </section>}
-    <h4 className="font-extrabold">Acciones rápidas</h4>
-    <div className="flex flex-wrap gap-2 my-2">{Q.map(q=><button type="button" key={q} className="chip" onClick={()=>run(q)}>{q}</button>)}</div>
-    <section id="voice-recommender" className="mt-3" aria-labelledby="recommend-title">
-      <h4 id="recommend-title" className="font-extrabold">Recomendador de combos</h4>
-      <p className="text-sm">¿Para cuántas personas?</p>{Opt('p',PPL)}
-      <p className="text-sm">Presupuesto</p>{Opt('b',BUD)}
-      <p className="text-sm">Preferencia</p>{Opt('f',PF)}
-      {res&&(res.length
-        ?res.map(p=><div key={p.id} className="flex justify-between items-center gap-2 py-2 border-b border-line"><span className="flex items-center gap-2"><img className="h-10 w-12 object-cover rounded" src={p.image} alt=""/><span>{p.n} · {money(p.p)}</span></span><button type="button" className="btn" onClick={()=>openProduct(p)}>Elegir opciones</button></div>)
-        :<p className="err" role="alert">Sin resultados con esos filtros. Sube el presupuesto.</p>)}
-    </section>
-  </section>
+    {history.length>0&&<details className="voice-dock__history">
+      <summary>Conversación reciente</summary>
+      <ol>{history.slice(-3).map((item,index)=><li key={`${item.command}-${index}`}><b>Tú:</b> {item.command}<br/><b>Asistente:</b> {item.response}</li>)}</ol>
+    </details>}
+  </aside>
 }

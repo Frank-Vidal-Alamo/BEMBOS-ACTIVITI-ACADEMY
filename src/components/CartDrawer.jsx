@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { useStore } from '../context/StoreContext'
-import { useVoice } from '../context/VoiceContext'
 import { COUP, money, P } from '../data/products'
 import Modal from './Modal'
 import Empty from './Empty'
 import AppIcon from './AppIcon'
 
 export default function CartDrawer(){
-  const S=useStore(),{speakResponse}=useVoice()
+  const S=useStore()
   const[cd,setCd]=useState(''),[er,setEr]=useState('')
   const apply=()=>{
     const k=cd.trim().toUpperCase(),o=COUP[k]
@@ -75,7 +74,6 @@ export default function CartDrawer(){
         <button type="button" className="btn btn-sun mt-4 w-full inline-flex items-center justify-center gap-2" disabled={S.busy} onClick={S.beginCheckout} aria-busy={S.busy}>
           Completar compra / Pagar<AppIcon name="ChevronRight" size={17}/>
         </button>
-        <button type="button" className="ghost mt-3 inline-flex items-center gap-1" onClick={()=>speakResponse('Tu carrito tiene '+count+' productos. Subtotal '+money(S.sub)+'. Descuento '+money(S.disc)+'. Envío '+(S.ship?money(S.ship):'gratis')+'. Total '+money(S.total))}><AppIcon name="Play" size={15}/>Leer resumen del carrito</button>
       </>}
     {S.undo&&<p role="status" className="mt-3 rounded-xl border border-line p-3">Quitaste {S.undo.n}. <button type="button" className="link text-brand text-sm font-bold" onClick={S.restore}>Deshacer</button></p>}
   </Modal>
