@@ -3,32 +3,12 @@ import { useStore } from '../context/StoreContext'
 import { useVoice } from '../context/VoiceContext'
 import { canNavigateToStep, canOpenProductReview, continueProductStep } from './productFlow'
 import { money, norm } from '../data/products'
+import {
+  configurationDetails, configurationSteps, configuredCartOptions, EXTRAS, SAUCES, usesBundleBuilder,
+} from '../data/productConfiguration'
 import AppIcon from '../components/AppIcon'
 import ReferenceImage from '../components/ReferenceImage'
 
-const BURGER_IMAGES=['/products/burger-grill.jpg','/products/burger-classic.jpg','/products/burger-bacon.jpg']
-const FRIES=[
-  {id:'regular',label:'Papa Regular',price:0,image:'/products/fries.jpg',cm:8},
-  {id:'medium',label:'Papa Mediana',price:2,image:'/products/fries.jpg',cm:10},
-  {id:'large',label:'Papa Grande',price:4,image:'/products/fries.jpg',cm:12}
-]
-const DRINKS=[
-  {id:'zero',label:'Inca Kola Zero personal',price:0,image:'/products/drink-inca.jpg',imageAlt:'Fotografía de una botella Inca Kola; la versión Zero puede variar.'},
-  {id:'regular',label:'Gaseosa personal',price:0,image:'/products/drink-regular.jpg',imageAlt:'Vasos con bebidas frías y hielo en un restaurante, fotografía referencial.'},
-  {id:'water',label:'Agua sin gas',price:1,image:'/products/drink-water.jpg',imageAlt:'Botella transparente de agua sin gas sobre fondo oscuro, fotografía referencial.'}
-]
-const SAUCES=[
-  {id:'mayo',label:'Mayonesa Bembos',price:0,image:'/products/sauce-mayo.jpg',imageAlt:'Mayonesa cremosa servida en un cuenco de vidrio, fotografía referencial.'},
-  {id:'ketchup',label:'Ketchup',price:0,image:'/products/sauce-ketchup.jpg',imageAlt:'Botellas de kétchup y salsa picante sobre una mesa, fotografía referencial.'},
-  {id:'aji',label:'Ají Bembos',price:0,image:'/products/sauce-aji.jpg',imageAlt:'Selección de botellas de salsas picantes, fotografía referencial.'},
-  {id:'tartara',label:'Salsa tártara',price:0,image:'/products/sauce-tartara.jpg',imageAlt:'Salsa tártara cremosa en un envase individual junto a pollo empanizado.'}
-]
-const EXTRAS=[
-  {id:'cheese',label:'Queso extra',price:2,image:'/products/extra-cheese.svg'},
-  {id:'bacon',label:'Tocino extra',price:3.5,image:'/products/extra-bacon.svg'},
-  {id:'egg',label:'Huevo',price:2.5,image:'/products/extra-egg.svg'},
-  {id:'fries',label:'Papas extra',price:3.5,image:'/products/extra-fries.svg'}
-]
 const EMPTY={burger:'',fries:'',drink:'',sauces:[],extras:[]}
 
 function restoreBuilderSelection(steps,line){
@@ -90,25 +70,6 @@ function voiceOptionFor(step,command){
   return step.options.find(option=>s.includes(norm(option.label)))||null
 }
 
-function optionSet(p){
-  const name=p.n.replace(/^Combo\s+/i,'').replace(/\s+Black$/i,'')
-  const productName=name===p.n?'Hamburguesa':name
-  const requiredBundle=['black','epica','combos','promos','menus'].includes(p.c)
-  const requiredDrink=['black','combos','promos','menus'].includes(p.c)
-  const burgers=[
-    {id:'regular',label:`${productName} Regular`,price:0,image:BURGER_IMAGES[0],cm:11},
-    {id:'medium',label:`${productName} Mediana`,price:3,image:BURGER_IMAGES[1],cm:13},
-    {id:'large',label:`${productName} Grande`,price:6,image:BURGER_IMAGES[2],cm:15}
-  ]
-  return [
-    {key:'burger',title:'Hamburguesa',options:burgers,required:true,multiple:false,max:1},
-    {key:'fries',title:'Papas',options:FRIES,required:requiredBundle,multiple:false,max:1},
-    {key:'drink',title:'Bebidas',options:DRINKS,required:requiredDrink,multiple:false,max:1},
-    {key:'sauces',title:'Salsas',options:SAUCES,required:false,multiple:true,max:2},
-    {key:'extras',title:'Extras',options:EXTRAS,required:false,multiple:true,max:2}
-  ]
-}
-
 function FavoriteToggle({p}){
   const{fav,favs}=useStore()
   const selected=favs.includes(p.id)
@@ -127,7 +88,7 @@ function ProductHeading({p}){
 function ProductBuilder({p}){
   const{add,setM,backFromProduct,cartEditItem,isEditingCartItem,ad}=useStore()
   const{registerProductVoiceHandler}=useVoice()
-  const steps=optionSet(p)
+  const steps=configurationSteps(p)
   const[selection,setSelection]=useState(()=>restoreBuilderSelection(steps,cartEditItem?.id===p.id?cartEditItem:null)),[activeStep,setActiveStep]=useState(0)
   const[quantity,setQuantity]=useState(cartEditItem?.q||1),[error,setError]=useState(''),[review,setReview]=useState(false),[added,setAdded]=useState(false)
   const[focusSignal,setFocusSignal]=useState(0)
@@ -144,9 +105,8 @@ function ProductBuilder({p}){
     if(!selected.length)return 'Por elegir'
     return selected.map(option=>`${option.label} (${option.price?`+${money(option.price)}`:'Incluido'})`).join(', ')
   }
-  const unitPrice=p.p+steps.reduce((sum,step)=>sum+selectedFor(step).reduce((price,id)=>price+(optionFor(step,id)?.price||0),0),0)
+  const {unitPrice,options:selectedOptions}=configurationDetails(p,steps,selection)
   const chosen=key=>{const step=steps.find(item=>item.key===key);return optionFor(step,selection[key])}
-  const selectedOptions=steps.flatMap(step=>selectedFor(step).map(id=>optionFor(step,id)).filter(Boolean))
   const previewBurger=chosen('burger'),previewFries=chosen('fries'),previewDrink=chosen('drink')
   const previewMain=previewBurger||{image:p.image,label:p.n}
   const details=selectedOptions.map(option=>option.label)
@@ -219,9 +179,10 @@ function ProductBuilder({p}){
       focusChoice()
       return false
     }
+    const configured=configuredCartOptions(p,steps,selection,quantity)
+    if(!configured){setError('Revisa las opciones y la cantidad.');return false}
     const saved=add(p,{
-      u:unitPrice,q:quantity,o:details.join(', '),
-      selection:Object.fromEntries(steps.map(step=>[step.key,step.multiple?[...selection[step.key]]:selection[step.key]])),
+      ...configured,
       mode:dispatchMode??null,
       address:editingLine?.address!==undefined?editingLine.address:ad
     })
@@ -472,28 +433,6 @@ function ProductBuilder({p}){
   </div>
 }
 
-function simpleOptions(p){
-  if(p.id==='x1')return FRIES
-  if(p.id==='x2')return DRINKS
-  if(p.c==='hamb'){
-    const name=p.n.replace(/^Hamburguesa\s+/i,'')
-    return [
-      {id:'regular',label:`${name} Regular`,price:0,image:BURGER_IMAGES[0]},
-      {id:'medium',label:`${name} Mediana`,price:3,image:BURGER_IMAGES[1]},
-      {id:'large',label:`${name} Grande`,price:6,image:BURGER_IMAGES[2]}
-    ]
-  }
-  if(p.c==='pollo')return [
-    {id:'regular',label:'Porción Regular',price:0,image:p.image},
-    {id:'large',label:'Porción Grande',price:4,image:p.image}
-  ]
-  return [
-    {id:'regular',label:'Tamaño Regular',price:0,image:p.image},
-    {id:'medium',label:'Tamaño Mediano',price:3,image:p.image},
-    {id:'large',label:'Tamaño Grande',price:6,image:p.image}
-  ]
-}
-
 function restoreSimpleOption(options,line){
   if(!line)return ''
   const saved=line.selection?.simple
@@ -504,21 +443,23 @@ function restoreSimpleOption(options,line){
 function SimpleProductPage({p}){
   const{add,backFromProduct,cartEditItem,isEditingCartItem,ad}=useStore()
   const{registerProductVoiceHandler}=useVoice()
-  const options=simpleOptions(p)
+  const steps=configurationSteps(p),options=steps[0].options
   const voiceStep={key:p.id==='x1'?'fries':p.id==='x2'?'drink':p.c==='hamb'?'burger':'simple',options}
   const editingLine=cartEditItem?.id===p.id?cartEditItem:null
   const[selected,setSelected]=useState(()=>restoreSimpleOption(options,editingLine)),[quantity,setQuantity]=useState(editingLine?.q||1),[error,setError]=useState(''),[added,setAdded]=useState(false)
   const firstOption=useRef(null),voiceHandlerRef=useRef(null)
   const active=options.find(option=>option.id===selected)
-  const total=p.p+(active?.price||0)
+  const {unitPrice:total}=configurationDetails(p,steps,{simple:selected})
   const dispatchMode=editingLine?.mode!==undefined?editingLine.mode:ad?.type
   useEffect(()=>{
     setSelected(restoreSimpleOption(options,editingLine));setQuantity(editingLine?.q||1);setError('');setAdded(false)
   },[p.id,editingLine?.k])
   const addProduct=()=>{
     if(!active){setError('Selecciona una opción obligatoria antes de agregar.');firstOption.current?.focus();return false}
+    const configured=configuredCartOptions(p,steps,{simple:selected},quantity)
+    if(!configured){setError('Revisa la cantidad.');return false}
     const saved=add(p,{
-      u:total,q:quantity,o:active.label,selection:{simple:active.id},
+      ...configured,
       mode:dispatchMode??null,
       address:editingLine?.address!==undefined?editingLine.address:ad
     })
@@ -594,7 +535,7 @@ function SimpleProductPage({p}){
 export default function ProductBuilderPage(){
   const{product,go,cartEditItem}=useStore()
   if(!product)return <div className="mx-auto max-w-4xl p-4" role="alert"><p>No hay un producto seleccionado.</p><button className="btn mt-2" onClick={()=>go('menu')}>Volver al menú</button></div>
-  const builder=['black','epica','combos','promos','menus'].includes(product.c)
+  const builder=usesBundleBuilder(product)
   const key=product.id+':'+(cartEditItem?.k||'new')
   return builder?<ProductBuilder key={key} p={product}/>:<SimpleProductPage key={key} p={product}/>
 }

@@ -207,13 +207,13 @@ html[data-m=hc] .promo-hero__photo{opacity:.35}
 .floating-access-controls__access{max-width:calc(100vw - 1.5rem);flex-wrap:wrap;border-color:#111;background:var(--y);color:#111}
 .floating-access-controls__voice-status{display:inline-flex;align-items:center;gap:.2rem;padding-left:.45rem;border-left:1px solid currentColor;font-size:.72rem}
 .voice-dock{position:fixed;right:.75rem;bottom:4.75rem;z-index:39;display:grid;gap:.5rem;width:min(25rem,calc(100vw - 1.5rem));max-height:min(58vh,34rem);overflow:auto;padding:.65rem;border:2px solid var(--ln);border-radius:1rem;background:var(--card);color:var(--tx);box-shadow:0 12px 36px #0003}
-.voice-dock__heading{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.4rem}
-.voice-dock__brand{display:inline-flex;align-items:center;gap:.35rem;font-weight:900;color:var(--b)}
-.voice-dock__status{grid-column:1/-1;min-width:0;font-size:.75rem;line-height:1.3;overflow-wrap:anywhere}
+.voice-dock__heading{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"brand close mic" "status status status";align-items:center;gap:.4rem}
+.voice-dock__brand{grid-area:brand;display:inline-flex;align-items:center;gap:.35rem;font-weight:900;color:var(--b)}
+.voice-dock__status{grid-area:status;min-width:0;font-size:.75rem;line-height:1.3;overflow-wrap:anywhere}
 .voice-dock__mic,.voice-dock__send,.voice-dock__action,.voice-dock__tool{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;min-height:2.75rem;padding:.45rem .65rem;border:1px solid var(--ln);border-radius:.7rem;background:var(--soft);color:var(--tx);font-size:.78rem;font-weight:800}
-.voice-dock__mic{border-color:var(--b);background:var(--b);color:#fff}
+.voice-dock__mic{grid-area:mic;border-color:var(--b);background:var(--b);color:#fff}
 .voice-dock__mic[aria-pressed=true]{border-color:var(--r);background:var(--r);color:#fff}
-.voice-dock__close{display:grid;place-items:center;min-width:2.75rem;min-height:2.75rem;border:1px solid var(--ln);border-radius:.7rem;background:var(--soft);color:var(--tx)}
+.voice-dock__close{grid-area:close;display:grid;place-items:center;min-width:2.75rem;min-height:2.75rem;border:1px solid var(--ln);border-radius:.7rem;background:var(--soft);color:var(--tx)}
 .voice-dock__form{display:flex;align-items:stretch;gap:.45rem}
 .voice-dock__form .field{min-width:0;min-height:2.75rem}
 .voice-dock__send{flex:none;padding-inline:.9rem;border-color:var(--b);background:var(--b);color:#fff}
@@ -241,3 +241,11 @@ html[data-m=hc] .voice-dock__ambiguity button{border:2px solid var(--ln);backgro
 @media(max-width:640px){.floating-access-controls{right:.5rem;bottom:max(.5rem,env(safe-area-inset-bottom));gap:.4rem}.floating-access-controls__access{min-height:2.8rem;padding:.45rem .7rem}.voice-dock{right:.5rem;bottom:4.75rem;width:calc(100vw - 1rem);max-height:min(52vh,28rem);padding:.55rem}.voice-dock__heading{grid-template-columns:minmax(0,1fr) auto auto}.voice-dock__mic{min-height:2.75rem;padding:.4rem .55rem}.voice-dock__actions{max-width:100%}.voice-dock__tools{gap:.3rem}}
 @media(max-width:380px){.voice-dock__brand{font-size:.8rem}.voice-dock__status{font-size:.68rem}.voice-dock__tools{gap:.25rem}.voice-dock__reader{flex:1}.voice-dock__rate{margin-left:auto}}
 .voice-dock.voice-dock--embedded{position:static;width:100%;max-height:none;grid-template-columns:minmax(0,1fr);margin-bottom:.75rem;box-shadow:none}
+.voice-dock{grid-template-columns:minmax(0,1fr)}
+.voice-draft{display:grid;gap:.45rem;padding:.65rem;border:1px solid var(--ln);border-radius:.75rem;background:var(--soft);font-size:.82rem;overflow-wrap:anywhere}
+.voice-draft__choices,.voice-draft__controls{display:flex;flex-wrap:wrap;gap:.35rem}
+.voice-draft__choices .voice-dock__action{white-space:normal;text-align:left}
+.voice-draft__selection{list-style:disc;padding-inline-start:1.25rem}
+.voice-draft__transcript{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem;font-size:.75rem;overflow-wrap:anywhere}
+html[data-m=hc] .voice-draft{background:var(--bg);border-width:2px}
+@media(max-width:480px){.voice-dock .voice-dock__heading{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand close" "status status" "mic mic"}}

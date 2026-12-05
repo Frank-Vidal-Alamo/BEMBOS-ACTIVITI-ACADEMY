@@ -4,6 +4,8 @@ import { useA11y, speak, stopSpeaking } from './A11yContext'
 import { CATS, COUP, norm, P, money } from '../data/products'
 import { LOC, STEPS } from '../data/locales'
 import { matchVoiceIntent, normalizeVoiceText, rankProducts, resolveOrdinalChoice } from '../data/intents'
+import { advanceConversation } from '../assistant/conversation'
+import { categoryFor } from '../assistant/entities'
 
 const Ctx=createContext()
 export const useVoice=()=>useContext(Ctx)
@@ -14,6 +16,8 @@ export function VoiceProvider({children}){
   const[handsFree,setHandsFree]=useState(false),[recommendation,setRecommendation]=useState(null)
   const[ambiguity,setAmbiguityState]=useState(null)
   const[assistantOpen,setAssistantOpen]=useState(false)
+  const[draft,setDraft]=useState(null)
+  const draftRef=useRef(null)
   const rec=useRef(),runR=useRef(),productVoiceHandler=useRef(null),startRecognitionRef=useRef()
   const ambiguityRef=useRef(null),languageFallbackAttempted=useRef(false)
   const handsFreeRef=useRef(false),replyPending=useRef(false),processingUtterance=useRef(false),greetingPending=useRef(false),restartTimer=useRef(),startTimer=useRef()
@@ -23,6 +27,17 @@ export function VoiceProvider({children}){
   },[])
   const registerViewVoiceHandler=registerProductVoiceHandler
   const record=(command,response)=>setHistory(h=>[...h.slice(-5),{command,response}])
+  const updateDraft=value=>{
+    draftRef.current=value
+    setDraft(value)
+  }
+  const screenKey=[S.view,S.cat,S.view==='product'?S.product?.id:'',S.q].join('|')
+  useEffect(()=>{
+    if(!draftRef.current)return
+    updateDraft(null)
+    setVst('idle')
+    setFb('Borrador cancelado al cambiar de vista.')
+  },[screenKey])
   const setAmbiguity=value=>{
     ambiguityRef.current=value
     setAmbiguityState(value)
@@ -88,9 +103,9 @@ export function VoiceProvider({children}){
     if(announceResult)announce(text)
     return text
   }
-  const fail=(command,text)=>{
+  const fail=(command,text,announceResult=true)=>{
     setFb(text);setVst('error:command');record(command,text)
-    announce(text)
+    if(announceResult)announce(text)
     return text
   }
   const visibleButtons=()=>{
@@ -122,6 +137,27 @@ export function VoiceProvider({children}){
     const intent=matchVoiceIntent(command,{view:S.view})
     setFb('');setVst('processing')
     if(!s)return fail(command,'Escribe una instrucción o elige una acción rápida.')
+    const legacyShortcut=/^(?:(?:quiero|ver|abrir|ir a)\s+)*(?:mis\s+|mi\s+)?(?:favoritos|lealtad|puntos)$/.test(s)
+      ||/^(?:sigue|seguir|ver|abrir|ir a)?\s*(?:mi\s+)?(?:pedido|seguimiento)(?:\s+del pedido)?$/.test(s)
+      ||/^(?:buscar|busca|ver|encuentra|selecciona|elige)\s+(?:el\s+)?local(?:es)?\b/.test(s)
+      ||/^(?:parar|detener) lectura$|^opciones visibles$/.test(s)
+      ||(!/recomiend/.test(s)&&/\b(?:promos|promociones) para (?:2|dos)\b/.test(s))
+      ||Boolean(categoryFor(s))
+    const turn=legacyShortcut?null:advanceConversation(draftRef.current,command,{view:S.view,intent})
+    if(turn){
+      const audible=handsFreeRef.current
+      if(turn.add&&(S.isEditingCartItem||S.view==='checkout'||S.busy)){
+        return fail(command,'Termina la edición o sal del checkout antes de confirmar el borrador.',audible)
+      }
+      setAmbiguity(null)
+      const previous=draftRef.current
+      updateDraft(turn.draft)
+      if(turn.add&&!S.addAssistantOrder(turn.add.product,turn.add.options)){
+        updateDraft(previous)
+        return fail(command,'No se pudo incorporar el borrador. Revisa el carrito y vuelve a confirmar.',audible)
+      }
+      return turn.error?fail(command,turn.message,audible):ok(command,turn.message,audible)
+    }
     if(ambiguityRef.current&&(!intent||intent.id==='product.open')){
       const index=resolveOrdinalChoice(command,ambiguityRef.current.items.length)
       if(index!==null){
@@ -376,7 +412,7 @@ export function VoiceProvider({children}){
       }
     }
     recognition.onresult=event=>{
-      if(processingUtterance.current)return
+      if(!handsFreeRef.current||rec.current!==recognition||processingUtterance.current||replyPending.current)return
       const transcript=event.results?.[event.resultIndex]?.[0]?.transcript?.trim()
       if(!transcript){setVst('error:no-speech');setFb('No detecté palabras. Acércate al micrófono, habla después del indicador “Escuchando” o escribe tu comando.');return}
       setLastTranscript(transcript)
@@ -456,7 +492,7 @@ export function VoiceProvider({children}){
     if(rec.current)rec.current.abort()
     rec.current=null
   },[])
-  return <Ctx.Provider value={{vst,fb,lastTranscript,history,run,handsFree,setHandsFreeMode,speakResponse:announce,stopVoicePlayback,pauseVoicePlayback,recommendation,ambiguity,chooseAmbiguousProduct,assistantOpen,setAssistantOpen,registerProductVoiceHandler,registerViewVoiceHandler}}>
+  return <Ctx.Provider value={{vst,fb,lastTranscript,history,run,handsFree,setHandsFreeMode,speakResponse:announce,stopVoicePlayback,pauseVoicePlayback,recommendation,ambiguity,chooseAmbiguousProduct,assistantOpen,setAssistantOpen,registerProductVoiceHandler,registerViewVoiceHandler,draft}}>
     {children}
   </Ctx.Provider>
 }

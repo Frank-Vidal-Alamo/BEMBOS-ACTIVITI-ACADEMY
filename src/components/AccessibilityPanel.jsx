@@ -15,7 +15,7 @@ const TG=[['sp','Espaciado de lectura ampliado'],['hl','Fuente de alta legibilid
 
 export default function AccessibilityPanel(){
   const{setM,toast}=useStore(),{a,setA,reset,reading,audit,setAudit}=useA11y()
-  const{handsFree,vst,fb,lastTranscript,setHandsFreeMode,stopVoicePlayback,setAssistantOpen}=useVoice()
+  const{handsFree,vst,fb,lastTranscript,setHandsFreeMode,stopVoicePlayback,assistantOpen,setAssistantOpen}=useVoice()
   const voiceStatus=fb|| (handsFree
     ?vst==='processing'?'Conectando con el micrófono…'
       :vst==='listening'?'Te estoy escuchando. Habla ahora; no hace falta volver a pulsar.'
@@ -74,13 +74,13 @@ export default function AccessibilityPanel(){
         </button>}
       </div>
       <p className="mt-2 text-sm text-muted">Activa la escucha una vez y espera a oír “Te estoy escuchando”. No necesitas pulsar el botón entre comandos. La lectura al puntero o al enfocar se pausa durante la escucha para no interrumpir las respuestas del asistente.</p>
-      <p className="a11y-reader-status" role={vst.startsWith('error')?'alert':'status'} aria-live={vst.startsWith('error')?'assertive':'polite'}>
+      {!assistantOpen&&<p className="a11y-reader-status" role={vst.startsWith('error')?'alert':'status'} aria-live={vst.startsWith('error')?'assertive':'polite'}>
         {voiceStatus}
-      </p>
-      {lastTranscript&&<p className="mt-2 text-sm" role="status" aria-live="polite"><b>Última frase reconocida:</b> “{lastTranscript}”.</p>}
+      </p>}
+      {!assistantOpen&&lastTranscript&&<p className="mt-2 text-sm"><b>Última frase reconocida:</b> “{lastTranscript}”.</p>}
       <p className="mt-2 text-sm text-muted">Si el micrófono o el servicio de voz no está disponible, aquí aparecerá el motivo y podrás usar el campo de texto del asistente. Para combos similares, puedes decir “la primera”, “la segunda” o el nombre completo.</p>
       <p className="mt-2 text-sm text-muted">La lectura al enfocar y la velocidad se controlan desde el panel compacto del asistente de voz.</p>
-      <p className="a11y-reader-status" role="status" aria-live="polite">{reading}</p>
+      {!assistantOpen&&<p className="a11y-reader-status" role="status" aria-live="polite">{reading}</p>}
     </section>
     <section aria-labelledby="audit-title" className="mt-5 border-t border-line pt-4">
       <h3 id="audit-title" className="font-extrabold">Auditoría de accesibilidad</h3>

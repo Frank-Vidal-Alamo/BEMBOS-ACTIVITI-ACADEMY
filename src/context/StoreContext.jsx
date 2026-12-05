@@ -35,7 +35,7 @@ export function StoreProvider({children}){
     setProductReturn(null);setCartEditKey(null);window.scrollTo(0,0)
     setTimeout(()=>document.getElementById('main')?.focus(),50)
   }
-  const add=(p,o)=>{
+  const add=(p,o,{notify=true}={})=>{
     if(!o){openProduct(p);return}
     const u=o.u??p.p,qn=o.q??1,ot=o.o||'',selection=o.selection??null
     const mode=o.mode!==undefined?o.mode:ad?.type??null
@@ -53,8 +53,12 @@ export function StoreProvider({children}){
     }
     const k=p.id+'|'+ot
     setCart(c=>restoreCartItem(c,{k,id:p.id,n:p.n,u,q:qn,o:ot,selection,mode,address}))
-    toast('✔ Agregado: '+p.n)
+    if(notify)toast('✔ Agregado: '+p.n)
     return true
+  }
+  const addAssistantOrder=(p,options)=>{
+    if(busy||cartEditKey)return false
+    return add(p,options,{notify:false})
   }
   const qty=(k,d)=>setCart(c=>c.map(l=>l.k===k?{...l,q:Math.max(1,l.q+d)}:l))
   const rm=k=>{setUndo(cart.find(z=>z.k===k));setCart(c=>c.filter(z=>z.k!==k))}
@@ -83,6 +87,6 @@ export function StoreProvider({children}){
     return code
   }
   const cartEditItem=cart.find(line=>line.k===cartEditKey)||null
-  const value={view,cat,setCat,vf,setVf,q,setQ,sq,setSq,m,setM,go,product,openProduct,startCartEdit,cartEditItem,isEditingCartItem:!!cartEditKey,backFromProduct,cart,add,qty,rm,rmId,undo,restore,favs,fav,user,setUser,ad,setAd,orders,step,loy,setLoy,coupon,setCoupon,sub,disc,ship,total,beginCheckout,completeCheckout,busy,setBusy,toasts,toast,voiceLocaleQuery,setVoiceLocaleQuery,voiceLocaleDispatch,setVoiceLocaleDispatch}
+  const value={view,cat,setCat,vf,setVf,q,setQ,sq,setSq,m,setM,go,product,openProduct,startCartEdit,cartEditItem,isEditingCartItem:!!cartEditKey,backFromProduct,cart,add,addAssistantOrder,qty,rm,rmId,undo,restore,favs,fav,user,setUser,ad,setAd,orders,step,loy,setLoy,coupon,setCoupon,sub,disc,ship,total,beginCheckout,completeCheckout,busy,setBusy,toasts,toast,voiceLocaleQuery,setVoiceLocaleQuery,voiceLocaleDispatch,setVoiceLocaleDispatch}
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
