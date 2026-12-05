@@ -5,9 +5,6 @@ import { canNavigateToStep, canOpenProductReview, continueProductStep } from './
 import { money, norm } from '../data/products'
 import AppIcon from '../components/AppIcon'
 import ReferenceImage from '../components/ReferenceImage'
-import useIsMobileAR from '../hooks/useIsMobileAR'
-import ArNoticeModal from '../components/ar/ArNoticeModal'
-import ArSimulator from '../components/ar/ArSimulator'
 
 const BURGER_IMAGES=['/products/burger-grill.jpg','/products/burger-classic.jpg','/products/burger-bacon.jpg']
 const FRIES=[
@@ -130,11 +127,9 @@ function ProductHeading({p}){
 function ProductBuilder({p}){
   const{add,setM,backFromProduct,cartEditItem,isEditingCartItem,ad}=useStore()
   const{registerProductVoiceHandler}=useVoice()
-  const isMobileAR=useIsMobileAR()
   const steps=optionSet(p)
   const[selection,setSelection]=useState(()=>restoreBuilderSelection(steps,cartEditItem?.id===p.id?cartEditItem:null)),[activeStep,setActiveStep]=useState(0)
   const[quantity,setQuantity]=useState(cartEditItem?.q||1),[error,setError]=useState(''),[review,setReview]=useState(false),[added,setAdded]=useState(false)
-  const[viewer,setViewer]=useState(null)
   const[focusSignal,setFocusSignal]=useState(0)
   const focusMode=useRef('panel'),panelRef=useRef(null),inputRefs=useRef({})
   const voiceHandlerRef=useRef(null)
@@ -158,7 +153,7 @@ function ProductBuilder({p}){
 
   useEffect(()=>{
     setSelection(restoreBuilderSelection(steps,editingLine))
-    setActiveStep(0);setQuantity(editingLine?.q||1);setError('');setReview(false);setViewer(null);setAdded(false)
+    setActiveStep(0);setQuantity(editingLine?.q||1);setError('');setReview(false);setAdded(false)
   },[p.id,editingLine?.k])
 
   useEffect(()=>{
@@ -167,7 +162,7 @@ function ProductBuilder({p}){
     else panelRef.current?.focus()
   },[activeStep,focusSignal])
 
-  useEffect(()=>registerProductVoiceHandler(command=>voiceHandlerRef.current?.(command)),[registerProductVoiceHandler])
+  useEffect(()=>registerProductVoiceHandler((command,intent)=>voiceHandlerRef.current?.(command,intent)),[registerProductVoiceHandler])
 
   const focusPanel=()=>{
     focusMode.current='panel'
@@ -178,7 +173,7 @@ function ProductBuilder({p}){
     setFocusSignal(value=>value+1)
   }
   const goToStep=index=>{
-    setReview(false);setViewer(false);setError('')
+    setReview(false);setError('')
     if(!canNavigateToStep(activeStep,index)){
       setError(`Completa primero el Paso ${activeStep+1}: ${steps[activeStep].title}.`)
       if(steps[activeStep].required&&!countFor(steps[activeStep]))focusChoice()
@@ -200,7 +195,6 @@ function ProductBuilder({p}){
   }
   const previousStep=()=>{
     if(review){setReview(false);setAdded(false);focusPanel();return}
-    if(viewer){setViewer(null);focusPanel();return}
     if(activeStep>0){setActiveStep(index=>index-1);setError('');focusPanel()}
   }
   const choose=(step,option,checked)=>{
@@ -220,7 +214,7 @@ function ProductBuilder({p}){
   const addProduct=()=>{
     const missing=steps.find(step=>step.required&&!countFor(step))
     if(missing){
-      setReview(false);setViewer(null);setActiveStep(steps.indexOf(missing))
+      setReview(false);setActiveStep(steps.indexOf(missing))
       setError(`Selecciona una opción obligatoria en ${missing.title.toLowerCase()}.`)
       focusChoice()
       return false
@@ -238,12 +232,12 @@ function ProductBuilder({p}){
     setAdded(true)
     return true
   }
-  voiceHandlerRef.current=command=>{
+  voiceHandlerRef.current=(command,intent)=>{
     const s=norm(command),success=message=>({message}),error=message=>({message,error:true})
     const missing=steps.find(step=>step.required&&!countFor(step))
     const goToMissing=step=>{
       const target=steps.indexOf(step)
-      setReview(false);setViewer(false);setActiveStep(target)
+      setReview(false);setActiveStep(target)
       setError(`Elige una opción obligatoria en ${step.title.toLowerCase()} para continuar.`)
       focusChoice()
     }
@@ -265,7 +259,6 @@ function ProductBuilder({p}){
 
     if(/^(anterior|paso anterior|volver un paso)/.test(s)){
       if(review){setReview(false);setAdded(false);focusPanel();return success('Volviste a editar tu combo.')}
-      if(viewer){setViewer(null);focusPanel();return success('Volviste a la personalización del producto.')}
       if(activeStep===0)return error('Ya estás en el primer paso: hamburguesa.')
       setActiveStep(activeStep-1);setError('');focusPanel()
       return success(`Paso ${activeStep}: ${steps[activeStep-1].title}.`)
@@ -280,7 +273,7 @@ function ProductBuilder({p}){
       return success(`Resumen listo. ${steps.map(step=>`${step.title}: ${summaryFor(step)}`).join('. ')}. Total por unidad: ${money(unitPrice)}. Di “confirmar agregar al carrito” para agregarlo.`)
     }
 
-    if(/(agregar|anadir|confirmar).*(carrito|pedido)|carrito/.test(s)){
+    if(intent?.id==='customization.add'){
       if(missing){goToMissing(missing);return error(`Para agregarlo, primero elige una opción obligatoria en ${missing.title.toLowerCase()}.`)}
       if(!review){
         if(!canOpenProductReview(activeStep,steps.length)){
@@ -322,7 +315,7 @@ function ProductBuilder({p}){
     }
 
     const selected=selectedFor(targetStep)
-    const remove=/quitar|retirar|sin /.test(s)
+    const remove=intent?.id==='customization.remove'
     if(targetStep.multiple&&remove){
       if(!selected.includes(option.id))return success(`${option.label} no estaba seleccionado.`)
       choose(targetStep,option,true);setActiveStep(targetIndex);setReview(false);focusPanel()
@@ -335,7 +328,7 @@ function ProductBuilder({p}){
       return error(message)
     }
 
-    choose(targetStep,option,true);setReview(false);setViewer(null);setError('')
+    choose(targetStep,option,true);setReview(false);setError('')
     const nextStep=targetStep.multiple?null:steps[targetIndex+1]
     if(nextStep){setActiveStep(targetIndex+1);focusPanel()}
     else{setActiveStep(targetIndex);focusPanel()}
@@ -348,16 +341,8 @@ function ProductBuilder({p}){
     return success(`${option.label} ${price}. La vista previa y el subtotal se actualizaron.${nextHint}`)
   }
   const back=()=>backFromProduct()
-  const openViewer=()=>{
-    if(!isMobileAR)return
-    setReview(false);setViewer('notice')
-    focusPanel()
-  }
-  const closeViewer=()=>{
-    setViewer(null);focusPanel()
-  }
 
-  return <div className="max-w-7xl mx-auto p-4" onKeyDown={event=>{if(event.key==='Escape'&&isEditingCartItem&&!viewer){event.preventDefault();back()}}}>
+  return <div className="max-w-7xl mx-auto p-4" onKeyDown={event=>{if(event.key==='Escape'&&isEditingCartItem){event.preventDefault();back()}}}>
     <nav aria-label="Migas de pan" className="mb-3 flex items-center gap-2 text-sm">
       <button type="button" className="link inline-flex items-center gap-1" onClick={back}><AppIcon name="ChevronLeft" size={16}/>{isEditingCartItem?'Cancelar edición':'Volver'}</button>
       <span aria-hidden="true">›</span><span>Menú</span><span aria-hidden="true">›</span><span aria-current="page">{p.n}</span>
@@ -378,7 +363,6 @@ function ProductBuilder({p}){
           <p className="font-extrabold">{p.n}</p>
           <p className="text-sm text-muted">{p.d}</p>
           <p className="mt-2 text-2xl font-black text-brand" aria-live="polite" data-speech-read={`Precio actual ${money(unitPrice)} por unidad.`}>{money(unitPrice)} <span className="text-sm font-bold text-muted">por unidad</span></p>
-          {isMobileAR&&<button type="button" className="ghost mt-3 inline-flex min-h-11 items-center gap-2" onClick={openViewer}><AppIcon name="Ruler" size={17}/>Ver tamaño real en AR / Comparar escala</button>}
         </div>
         <section className="combo-summary" aria-labelledby="combo-summary-title">
           <h2 id="combo-summary-title" className="font-extrabold">Tu combo hasta ahora</h2>
@@ -402,7 +386,6 @@ function ProductBuilder({p}){
       </aside>
 
       <div className="min-w-0">
-        {!viewer?<>
           <nav className="stepper" aria-label="Pasos para personalizar el producto">
             {steps.map((step,index)=>{
               const count=countFor(step),summary=selectedFor(step).map(id=>optionFor(step,id)?.label).filter(Boolean).join(', ')
@@ -484,9 +467,6 @@ function ProductBuilder({p}){
               <button type="button" className="link text-brand" onClick={back}>Seguir comprando</button>
             </div>}
           </section>}
-        </>:viewer==='notice'
-          ?<ArNoticeModal onClose={closeViewer} onSimulate={()=>setViewer('simulator')}/>
-          :<ArSimulator onClose={closeViewer} initialBurger={selection.burger||'regular'} initialFries={selection.fries||'regular'}/>}
       </div>
     </div>
   </div>
@@ -546,13 +526,13 @@ function SimpleProductPage({p}){
     setAdded(true);setError('')
     return true
   }
-  useEffect(()=>registerProductVoiceHandler(command=>voiceHandlerRef.current?.(command)),[registerProductVoiceHandler])
-  voiceHandlerRef.current=command=>{
+  useEffect(()=>registerProductVoiceHandler((command,intent)=>voiceHandlerRef.current?.(command,intent)),[registerProductVoiceHandler])
+  voiceHandlerRef.current=(command,intent)=>{
     const s=norm(command),success=message=>({message}),error=message=>({message,error:true})
     if(/opciones|repite|que puedo elegir|lista/.test(s)){
       return success(`Opciones de ${p.n}: ${options.map(option=>`${option.label}, ${option.price?`adicional ${money(option.price)}`:'incluido'}`).join('; ')}.`)
     }
-    if(/(agregar|anadir|confirmar).*(carrito|pedido)|carrito/.test(s)){
+    if(intent?.id==='customization.add'){
       if(added)return success('Este producto ya está en el carrito.')
       return addProduct()
         ?success(`${p.n} ${isEditingCartItem?'actualizado en':'agregado al'} carrito por ${money(total*quantity)}.`)

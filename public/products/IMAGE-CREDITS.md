@@ -2,7 +2,6 @@
 
 These are illustrative photos, not official Bembos product photography. Product presentation and brand may differ.
 
-- `scale-meal.jpg`: “Burgers with fries and tomatoes” by homegets.com, [source](https://www.flickr.com/photos/141436406@N04/49773261563), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/).
 - `drink-inca.jpg`: “Inca Kola” by Christian Haugen, [source](https://www.flickr.com/photos/34073237@N04/3666561280), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/).
 - `drink-coke.jpg`: “Coca Cola FIFA World Cup Brasil 2014” by JeepersMedia, [source](https://www.flickr.com/photos/39160147@N03/14068440831), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/).
 - `drink-regular.jpg`: “drinks” by Kathleen Cavalaro, [source](https://www.flickr.com/photos/49196479@N08/4807437650), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/).

@@ -22,7 +22,7 @@ import { stopSpeaking, useA11y } from './context/A11yContext'
 const PAGES={home:Home,menu:MenuPage,cat:MenuPage,promos:Promos,favs:Favs,locales:Locales,login:Login,loy:Lealtad,product:ProductBuilderPage,checkout:CheckoutPage}
 
 function Shell(){
-  const{view,q,setM,toasts}=useStore(),{a}=useA11y(),{speakResponse,handsFree}=useVoice()
+  const{view,q,m,setM,toasts}=useStore(),{a}=useA11y(),{speakResponse,handsFree}=useVoice()
   useEffect(()=>{const k=e=>{if(e.altKey&&e.key.toLowerCase()==='a'){e.preventDefault();setM({t:'a11y'})}};document.addEventListener('keydown',k);return()=>document.removeEventListener('keydown',k)},[setM])
   useEffect(()=>{
     if(!a.hoverRead||handsFree)return
@@ -50,10 +50,13 @@ function Shell(){
   },[a.hoverRead,handsFree,speakResponse])
   const Page=q.trim()?SearchResults:PAGES[view]
   return <>
-    <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:bg-sun focus:text-black focus:p-2 z-50">Saltar al contenido</a>
-    <Header/>
-    <main id="main" tabIndex={-1} className="outline-none min-h-[60vh]"><Page/></main>
-    <Footer/><Fabs/><ModalHost/><VoiceAssistant/>
+    <div inert={m?'':undefined}>
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:bg-sun focus:text-black focus:p-2 z-50">Saltar al contenido</a>
+      <Header/>
+      <main id="main" tabIndex={-1} className="outline-none min-h-[60vh]"><Page/></main>
+      <Footer/><Fabs/>{!m&&<VoiceAssistant/>}
+    </div>
+    <ModalHost/>
     <div className="fixed left-3 bottom-3 z-[60] flex flex-col gap-2" role="status" aria-live="polite">
       {toasts.map(t=><div key={t.id} className="bg-neutral-900 text-white border-2 border-white rounded-lg px-4 py-2 font-bold max-w-xs">{t.x}</div>)}
     </div>

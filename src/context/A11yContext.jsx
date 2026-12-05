@@ -69,11 +69,12 @@ export const pauseSpeaking=()=>{
 export function A11yProvider({children}){
   const[a,setA]=useLS('bb_a11y',A0)
   const[reading,setReading]=useState(speechStatus)
+  const[audit,setAudit]=useState({status:'idle'})
   useEffect(()=>{const r=document.documentElement;r.dataset.m=a.m;r.style.fontSize=a.fs+'%';r.dataset.sp=a.sp?'on':'off';r.dataset.hl=a.hl?'on':'off';r.dataset.simple=a.simple?'on':'off';r.dataset.fv=a.fv?'on':'off';setSpeechRate(a.speechRate)},[a])
   useEffect(()=>{
     speechListeners.add(setReading)
     return()=>speechListeners.delete(setReading)
   },[])
   const reset=()=>setA(A0)
-  return <Ctx.Provider value={{a,setA,reset,speak,stopSpeaking,pauseSpeaking,setSpeechRate,reading}}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{a,setA,reset,speak,stopSpeaking,pauseSpeaking,setSpeechRate,reading,audit,setAudit}}>{children}</Ctx.Provider>
 }

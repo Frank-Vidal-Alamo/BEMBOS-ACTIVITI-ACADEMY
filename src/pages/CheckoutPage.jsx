@@ -284,16 +284,16 @@ function CheckoutPage(){
     },900)
   }
 
-  voiceHandlerRef.current=command=>{
+  voiceHandlerRef.current=(command,intent)=>{
     const spoken=norm(command)
     const success=message=>({message})
     const error=message=>({message,error:true})
-    if(/^(siguiente|paso siguiente|continuar|avanzar)( paso)?$/.test(spoken)){
+    if(intent?.id==='checkout.next'){
       if(step===1){if(!emailValid)return error('Escribe un correo válido antes de continuar.');continueFromOrder();return success('Avanzando al paso de envío.')}
       if(step===2){if(!step2Valid)return error('Completa la dirección o elige un local antes de continuar.');continueFromDelivery();return success('Avanzando a revisar y confirmar la compra.')}
       return error('Estás en el último paso. Elige un método de pago o di “confirmar y pagar”.')
     }
-    if(/^(anterior|paso anterior|volver a envio|volver al pedido)$/.test(spoken)){
+    if(intent?.id==='checkout.previous'){
       if(step===3){setStep(2);return success('Volviendo al paso de envío.')}
       if(step===2){setStep(1);return success('Volviendo a los datos del pedido.')}
       return error('Ya estás en el primer paso del checkout.')
@@ -314,11 +314,12 @@ function CheckoutPage(){
     }
     if(/^(delivery|delivery a domicilio)$/.test(spoken)){chooseDelivery('delivery');return success('Delivery a domicilio seleccionado.')}
     if(/^(retiro|retiro en tienda|recoger en tienda)$/.test(spoken)){chooseDelivery('retiro');return success('Retiro en tienda seleccionado.')}
-    if(/^(tarjeta|tarjeta de credito|tarjeta de debito|pagar con tarjeta|elegir tarjeta)$/.test(spoken)){setMethod('card');return success('Pago con tarjeta seleccionado.')}
-    if(/^(yape|plin|pagar con yape|pagar con plin|elegir yape|elegir plin)$/.test(spoken)){setMethod('wallet');setWallet(spoken.includes('plin')?'Plin':'Yape');return success('Pago con '+(spoken.includes('plin')?'Plin':'Yape')+' seleccionado.')}
-    if(/^(efectivo|pago efectivo|pagar en efectivo|contra entrega)$/.test(spoken)){setMethod('delivery');setCashType('efectivo');return success('Pago en efectivo contra entrega seleccionado.')}
+    if(intent?.id==='checkout.payment.card'){setMethod('card');return success('Pago con tarjeta seleccionado.')}
+    if(intent?.id==='checkout.payment.wallet'){setMethod('wallet');setWallet(spoken.includes('plin')?'Plin':'Yape');return success('Pago con '+(spoken.includes('plin')?'Plin':'Yape')+' seleccionado.')}
+    if(intent?.id==='checkout.payment.cash'){setMethod('delivery');setCashType('efectivo');return success('Pago en efectivo contra entrega seleccionado.')}
     if(/^(pos|pago con pos|pos contra entrega)$/.test(spoken)){setMethod('delivery');setCashType('pos');return success('Pago con POS contra entrega seleccionado.')}
-    if(/^(confirmar y pagar|confirmar pago|confirmar compra)$/.test(spoken)){
+    if(intent?.id==='checkout.confirm'){
+      if(busy)return error('El pago de demostración ya se está procesando.')
       if(step!==3)return error('Primero completa los pasos del correo y envío.')
       const issue=validatePayment()
       if(issue)return error(issue)
@@ -327,7 +328,7 @@ function CheckoutPage(){
     }
     return null
   }
-  useEffect(()=>registerViewVoiceHandler(command=>voiceHandlerRef.current?.(command)),[registerViewVoiceHandler])
+  useEffect(()=>registerViewVoiceHandler((command,intent)=>voiceHandlerRef.current?.(command,intent)),[registerViewVoiceHandler])
 
   const cardErrors=emailTouched&&!emailValid
   const mapHref=`https://www.openstreetmap.org/?mlat=${coordinates.lat}&mlon=${coordinates.lon}#map=16/${coordinates.lat}/${coordinates.lon}`

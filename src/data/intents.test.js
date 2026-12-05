@@ -37,3 +37,24 @@ test('ambiguous and fuzzy choices can be offered without selecting one arbitrari
   assert.equal(resolveOrdinalChoice('elige 3',ranked.length),2)
   assert.equal(resolveOrdinalChoice('elige 7',ranked.length),null)
 })
+
+test('specific cart commands take priority over product and customization rules',()=>{
+  assert.equal(matchVoiceIntent('Agregar una unidad a Combo Black Grande').id,'cart.increase')
+  assert.equal(matchVoiceIntent('Quitar una unidad de Combo Black').id,'cart.decrease')
+  assert.equal(matchVoiceIntent('Quitar del carrito Combo Black Grande').id,'cart.remove')
+  assert.equal(matchVoiceIntent('Ver resumen del carrito').id,'cart.summary')
+  assert.equal(matchVoiceIntent('Agregar al carrito').id,'customization.add')
+  assert.equal(matchVoiceIntent('Agrega este producto al carrito',{view:'product'}).id,'customization.add')
+  assert.equal(matchVoiceIntent('Quita mayonesa',{view:'product'}).id,'customization.remove')
+  assert.equal(matchVoiceIntent('Quita un combo del carrito',{view:'product'}).id,'cart.remove')
+  assert.equal(matchVoiceIntent('Aumentar texto').id,'accessibility.text-size')
+})
+
+test('step navigation is classified in the active view',()=>{
+  for(const phrase of ['Siguiente paso','Paso siguiente','Continuar']){
+    assert.equal(matchVoiceIntent(phrase,{view:'product'}).id,'customization.next')
+    assert.equal(matchVoiceIntent(phrase,{view:'checkout'}).id,'checkout.next')
+  }
+  assert.equal(matchVoiceIntent('Paso anterior',{view:'checkout'}).id,'checkout.previous')
+  assert.equal(matchVoiceIntent('Anterior',{view:'checkout'}).id,'checkout.previous')
+})
