@@ -3,56 +3,13 @@ import { useStore } from '../context/StoreContext'
 import { useVoice } from '../context/VoiceContext'
 import { canNavigateToStep, canOpenProductReview, continueProductStep } from './productFlow'
 import { money, norm } from '../data/products'
+import {
+  configurationDetails, configurationSteps, configuredCartOptions, restoreConfiguration, EXTRAS, SAUCES, usesBundleBuilder,
+} from '../data/productConfiguration'
+import { configurationAvailability, optionUnavailable, productUnavailable } from '../data/availability'
 import AppIcon from '../components/AppIcon'
 import ReferenceImage from '../components/ReferenceImage'
-import useIsMobileAR from '../hooks/useIsMobileAR'
-import ArNoticeModal from '../components/ar/ArNoticeModal'
-import ArSimulator from '../components/ar/ArSimulator'
-
-const BURGER_IMAGES=['/products/burger-grill.jpg','/products/burger-classic.jpg','/products/burger-bacon.jpg']
-const FRIES=[
-  {id:'regular',label:'Papa Regular',price:0,image:'/products/fries.jpg',cm:8},
-  {id:'medium',label:'Papa Mediana',price:2,image:'/products/fries.jpg',cm:10},
-  {id:'large',label:'Papa Grande',price:4,image:'/products/fries.jpg',cm:12}
-]
-const DRINKS=[
-  {id:'zero',label:'Inca Kola Zero personal',price:0,image:'/products/drink-inca.jpg',imageAlt:'Fotografía de una botella Inca Kola; la versión Zero puede variar.'},
-  {id:'regular',label:'Gaseosa personal',price:0,image:'/products/drink-regular.jpg',imageAlt:'Vasos con bebidas frías y hielo en un restaurante, fotografía referencial.'},
-  {id:'water',label:'Agua sin gas',price:1,image:'/products/drink-water.jpg',imageAlt:'Botella transparente de agua sin gas sobre fondo oscuro, fotografía referencial.'}
-]
-const SAUCES=[
-  {id:'mayo',label:'Mayonesa Bembos',price:0,image:'/products/sauce-mayo.jpg',imageAlt:'Mayonesa cremosa servida en un cuenco de vidrio, fotografía referencial.'},
-  {id:'ketchup',label:'Ketchup',price:0,image:'/products/sauce-ketchup.jpg',imageAlt:'Botellas de kétchup y salsa picante sobre una mesa, fotografía referencial.'},
-  {id:'aji',label:'Ají Bembos',price:0,image:'/products/sauce-aji.jpg',imageAlt:'Selección de botellas de salsas picantes, fotografía referencial.'},
-  {id:'tartara',label:'Salsa tártara',price:0,image:'/products/sauce-tartara.jpg',imageAlt:'Salsa tártara cremosa en un envase individual junto a pollo empanizado.'}
-]
-const EXTRAS=[
-  {id:'cheese',label:'Queso extra',price:2,image:'/products/extra-cheese.svg'},
-  {id:'bacon',label:'Tocino extra',price:3.5,image:'/products/extra-bacon.svg'},
-  {id:'egg',label:'Huevo',price:2.5,image:'/products/extra-egg.svg'},
-  {id:'fries',label:'Papas extra',price:3.5,image:'/products/extra-fries.svg'}
-]
-const EMPTY={burger:'',fries:'',drink:'',sauces:[],extras:[]}
-
-function restoreBuilderSelection(steps,line){
-  if(!line)return EMPTY
-  const saved=line.selection
-  return steps.reduce((selection,step)=>{
-    const validIds=new Set(step.options.map(option=>option.id))
-    const stored=saved?.[step.key]
-    if(step.multiple){
-      const ids=Array.isArray(stored)?stored.filter(id=>validIds.has(id)):[]
-      if(ids.length){selection[step.key]=ids.slice(0,step.max);return selection}
-    }else if(validIds.has(stored)){
-      selection[step.key]=stored;return selection
-    }
-    const text=norm(line.o||'')
-    const found=step.options.filter(option=>text.includes(norm(option.label)))
-    if(step.multiple)selection[step.key]=found.slice(0,step.max).map(option=>option.id)
-    else if(found[0])selection[step.key]=found[0].id
-    return selection
-  },{...EMPTY,sauces:[],extras:[]})
-}
+import StockLocation from '../components/StockLocation'
 
 function voiceStepFor(steps,command,activeStep){
   const s=norm(command)
@@ -93,25 +50,6 @@ function voiceOptionFor(step,command){
   return step.options.find(option=>s.includes(norm(option.label)))||null
 }
 
-function optionSet(p){
-  const name=p.n.replace(/^Combo\s+/i,'').replace(/\s+Black$/i,'')
-  const productName=name===p.n?'Hamburguesa':name
-  const requiredBundle=['black','epica','combos','promos','menus'].includes(p.c)
-  const requiredDrink=['black','combos','promos','menus'].includes(p.c)
-  const burgers=[
-    {id:'regular',label:`${productName} Regular`,price:0,image:BURGER_IMAGES[0],cm:11},
-    {id:'medium',label:`${productName} Mediana`,price:3,image:BURGER_IMAGES[1],cm:13},
-    {id:'large',label:`${productName} Grande`,price:6,image:BURGER_IMAGES[2],cm:15}
-  ]
-  return [
-    {key:'burger',title:'Hamburguesa',options:burgers,required:true,multiple:false,max:1},
-    {key:'fries',title:'Papas',options:FRIES,required:requiredBundle,multiple:false,max:1},
-    {key:'drink',title:'Bebidas',options:DRINKS,required:requiredDrink,multiple:false,max:1},
-    {key:'sauces',title:'Salsas',options:SAUCES,required:false,multiple:true,max:2},
-    {key:'extras',title:'Extras',options:EXTRAS,required:false,multiple:true,max:2}
-  ]
-}
-
 function FavoriteToggle({p}){
   const{fav,favs}=useStore()
   const selected=favs.includes(p.id)
@@ -127,20 +65,30 @@ function ProductHeading({p}){
   </div>
 }
 
+function ProductStock({issues}){
+  return <section className="product-stock" aria-label="Disponibilidad del producto">
+    <StockLocation/>
+    {issues.length>0&&<p className="stock-alert" role="status">
+      Agotado en este local: {issues.map(issue=>issue.label).join(', ')}. Cambia de local o elige una alternativa.
+    </p>}
+  </section>
+}
+
 function ProductBuilder({p}){
   const{add,setM,backFromProduct,cartEditItem,isEditingCartItem,ad}=useStore()
   const{registerProductVoiceHandler}=useVoice()
-  const isMobileAR=useIsMobileAR()
-  const steps=optionSet(p)
-  const[selection,setSelection]=useState(()=>restoreBuilderSelection(steps,cartEditItem?.id===p.id?cartEditItem:null)),[activeStep,setActiveStep]=useState(0)
+  const steps=configurationSteps(p)
+  const[selection,setSelection]=useState(()=>restoreConfiguration(steps,cartEditItem?.id===p.id?cartEditItem:null)),[activeStep,setActiveStep]=useState(0)
   const[quantity,setQuantity]=useState(cartEditItem?.q||1),[error,setError]=useState(''),[review,setReview]=useState(false),[added,setAdded]=useState(false)
-  const[viewer,setViewer]=useState(null)
   const[focusSignal,setFocusSignal]=useState(0)
   const focusMode=useRef('panel'),panelRef=useRef(null),inputRefs=useRef({})
   const voiceHandlerRef=useRef(null)
   const editingLine=cartEditItem?.id===p.id?cartEditItem:null
   const dispatchMode=editingLine?.mode!==undefined?editingLine.mode:ad?.type
   const current=steps[activeStep]
+  const stock=configurationAvailability(ad,p,selection)
+  const soldOut=productUnavailable(ad,p.id)
+  const unavailable=(step,option)=>soldOut||optionUnavailable(ad,p.id,step.key,option.id)
   const selectedFor=step=>step.multiple?selection[step.key]:selection[step.key]?[selection[step.key]]:[]
   const optionFor=(step,id)=>step.options.find(option=>option.id===id)
   const countFor=step=>selectedFor(step).length
@@ -149,16 +97,15 @@ function ProductBuilder({p}){
     if(!selected.length)return 'Por elegir'
     return selected.map(option=>`${option.label} (${option.price?`+${money(option.price)}`:'Incluido'})`).join(', ')
   }
-  const unitPrice=p.p+steps.reduce((sum,step)=>sum+selectedFor(step).reduce((price,id)=>price+(optionFor(step,id)?.price||0),0),0)
+  const {unitPrice,options:selectedOptions}=configurationDetails(p,steps,selection)
   const chosen=key=>{const step=steps.find(item=>item.key===key);return optionFor(step,selection[key])}
-  const selectedOptions=steps.flatMap(step=>selectedFor(step).map(id=>optionFor(step,id)).filter(Boolean))
   const previewBurger=chosen('burger'),previewFries=chosen('fries'),previewDrink=chosen('drink')
   const previewMain=previewBurger||{image:p.image,label:p.n}
   const details=selectedOptions.map(option=>option.label)
 
   useEffect(()=>{
-    setSelection(restoreBuilderSelection(steps,editingLine))
-    setActiveStep(0);setQuantity(editingLine?.q||1);setError('');setReview(false);setViewer(null);setAdded(false)
+    setSelection(restoreConfiguration(steps,editingLine))
+    setActiveStep(0);setQuantity(editingLine?.q||1);setError('');setReview(false);setAdded(false)
   },[p.id,editingLine?.k])
 
   useEffect(()=>{
@@ -167,7 +114,7 @@ function ProductBuilder({p}){
     else panelRef.current?.focus()
   },[activeStep,focusSignal])
 
-  useEffect(()=>registerProductVoiceHandler(command=>voiceHandlerRef.current?.(command)),[registerProductVoiceHandler])
+  useEffect(()=>registerProductVoiceHandler((command,intent)=>voiceHandlerRef.current?.(command,intent)),[registerProductVoiceHandler])
 
   const focusPanel=()=>{
     focusMode.current='panel'
@@ -178,7 +125,7 @@ function ProductBuilder({p}){
     setFocusSignal(value=>value+1)
   }
   const goToStep=index=>{
-    setReview(false);setViewer(false);setError('')
+    setReview(false);setError('')
     if(!canNavigateToStep(activeStep,index)){
       setError(`Completa primero el Paso ${activeStep+1}: ${steps[activeStep].title}.`)
       if(steps[activeStep].required&&!countFor(steps[activeStep]))focusChoice()
@@ -188,6 +135,9 @@ function ProductBuilder({p}){
     setActiveStep(index);focusPanel()
   }
   const continueStep=()=>{
+    if(stock.some(issue=>!issue.step||issue.step===current.key)){
+      setError('Elige una opción disponible o cambia el local de retiro.');return
+    }
     const result=continueProductStep(activeStep,steps.length,current.required,countFor(current))
     if(result.type==='invalid'){
       setError(`Selecciona una opción obligatoria en ${current.title.toLowerCase()} para continuar.`)
@@ -200,7 +150,6 @@ function ProductBuilder({p}){
   }
   const previousStep=()=>{
     if(review){setReview(false);setAdded(false);focusPanel();return}
-    if(viewer){setViewer(null);focusPanel();return}
     if(activeStep>0){setActiveStep(index=>index-1);setError('');focusPanel()}
   }
   const choose=(step,option,checked)=>{
@@ -218,16 +167,18 @@ function ProductBuilder({p}){
     setSelection(value=>({...value,[step.key]:[...value[step.key],option.id]}))
   }
   const addProduct=()=>{
+    if(stock.length){setError('Resuelve las opciones agotadas antes de guardar.');return false}
     const missing=steps.find(step=>step.required&&!countFor(step))
     if(missing){
-      setReview(false);setViewer(null);setActiveStep(steps.indexOf(missing))
+      setReview(false);setActiveStep(steps.indexOf(missing))
       setError(`Selecciona una opción obligatoria en ${missing.title.toLowerCase()}.`)
       focusChoice()
       return false
     }
+    const configured=configuredCartOptions(p,steps,selection,quantity)
+    if(!configured){setError('Revisa las opciones y la cantidad.');return false}
     const saved=add(p,{
-      u:unitPrice,q:quantity,o:details.join(', '),
-      selection:Object.fromEntries(steps.map(step=>[step.key,step.multiple?[...selection[step.key]]:selection[step.key]])),
+      ...configured,
       mode:dispatchMode??null,
       address:editingLine?.address!==undefined?editingLine.address:ad
     })
@@ -238,17 +189,18 @@ function ProductBuilder({p}){
     setAdded(true)
     return true
   }
-  voiceHandlerRef.current=command=>{
+  voiceHandlerRef.current=(command,intent)=>{
     const s=norm(command),success=message=>({message}),error=message=>({message,error:true})
     const missing=steps.find(step=>step.required&&!countFor(step))
     const goToMissing=step=>{
       const target=steps.indexOf(step)
-      setReview(false);setViewer(false);setActiveStep(target)
+      setReview(false);setActiveStep(target)
       setError(`Elige una opción obligatoria en ${step.title.toLowerCase()} para continuar.`)
       focusChoice()
     }
 
     if(/^(siguiente|paso siguiente|continuar|avanzar)/.test(s)){
+      if(stock.some(issue=>!issue.step||issue.step===current.key))return error('Elige una opción disponible o cambia el local.')
       const result=continueProductStep(activeStep,steps.length,current.required,countFor(current))
       if(result.type==='invalid'){
         setError(`Selecciona una opción obligatoria en ${current.title.toLowerCase()}.`)
@@ -265,7 +217,6 @@ function ProductBuilder({p}){
 
     if(/^(anterior|paso anterior|volver un paso)/.test(s)){
       if(review){setReview(false);setAdded(false);focusPanel();return success('Volviste a editar tu combo.')}
-      if(viewer){setViewer(null);focusPanel();return success('Volviste a la personalización del producto.')}
       if(activeStep===0)return error('Ya estás en el primer paso: hamburguesa.')
       setActiveStep(activeStep-1);setError('');focusPanel()
       return success(`Paso ${activeStep}: ${steps[activeStep-1].title}.`)
@@ -280,7 +231,7 @@ function ProductBuilder({p}){
       return success(`Resumen listo. ${steps.map(step=>`${step.title}: ${summaryFor(step)}`).join('. ')}. Total por unidad: ${money(unitPrice)}. Di “confirmar agregar al carrito” para agregarlo.`)
     }
 
-    if(/(agregar|anadir|confirmar).*(carrito|pedido)|carrito/.test(s)){
+    if(intent?.id==='customization.add'){
       if(missing){goToMissing(missing);return error(`Para agregarlo, primero elige una opción obligatoria en ${missing.title.toLowerCase()}.`)}
       if(!review){
         if(!canOpenProductReview(activeStep,steps.length)){
@@ -298,7 +249,8 @@ function ProductBuilder({p}){
     const askingOptions=/opciones|repite|que puedo elegir|lista/.test(s)
     const targetStep=voiceStepFor(steps,command,activeStep)||(askingOptions?current:null)
     if(askingOptions&&targetStep){
-      const options=targetStep.options.map(option=>`${option.label}, ${option.price?`adicional ${money(option.price)}`:'incluido'}`).join('; ')
+      const options=targetStep.options.map(option=>option.label+', '+(unavailable(targetStep,option)
+        ?'agotada en este local':option.price?'adicional '+money(option.price):'incluida')).join('; ')
       return success(`Opciones de ${targetStep.title}: ${options}.`)
     }
     if(!targetStep)return null
@@ -311,6 +263,7 @@ function ProductBuilder({p}){
       return null
     }
 
+    if(unavailable(targetStep,option)&&intent?.id!=='customization.remove')return error(option.label+' está agotada en este local.')
     const targetIndex=steps.indexOf(targetStep)
     if(!canNavigateToStep(activeStep,targetIndex)){
       return error(`Completemos primero el Paso ${activeStep+1}: ${current.title}. Di “siguiente paso” cuando estés listo.`)
@@ -322,7 +275,7 @@ function ProductBuilder({p}){
     }
 
     const selected=selectedFor(targetStep)
-    const remove=/quitar|retirar|sin /.test(s)
+    const remove=intent?.id==='customization.remove'
     if(targetStep.multiple&&remove){
       if(!selected.includes(option.id))return success(`${option.label} no estaba seleccionado.`)
       choose(targetStep,option,true);setActiveStep(targetIndex);setReview(false);focusPanel()
@@ -335,7 +288,7 @@ function ProductBuilder({p}){
       return error(message)
     }
 
-    choose(targetStep,option,true);setReview(false);setViewer(null);setError('')
+    choose(targetStep,option,true);setReview(false);setError('')
     const nextStep=targetStep.multiple?null:steps[targetIndex+1]
     if(nextStep){setActiveStep(targetIndex+1);focusPanel()}
     else{setActiveStep(targetIndex);focusPanel()}
@@ -348,21 +301,14 @@ function ProductBuilder({p}){
     return success(`${option.label} ${price}. La vista previa y el subtotal se actualizaron.${nextHint}`)
   }
   const back=()=>backFromProduct()
-  const openViewer=()=>{
-    if(!isMobileAR)return
-    setReview(false);setViewer('notice')
-    focusPanel()
-  }
-  const closeViewer=()=>{
-    setViewer(null);focusPanel()
-  }
 
-  return <div className="max-w-7xl mx-auto p-4" onKeyDown={event=>{if(event.key==='Escape'&&isEditingCartItem&&!viewer){event.preventDefault();back()}}}>
-    <nav aria-label="Migas de pan" className="mb-3 flex items-center gap-2 text-sm">
+  return <div className="max-w-7xl mx-auto p-4" onKeyDown={event=>{if(event.key==='Escape'&&isEditingCartItem){event.preventDefault();back()}}}>
+    <nav aria-label="Migas de pan" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
       <button type="button" className="link inline-flex items-center gap-1" onClick={back}><AppIcon name="ChevronLeft" size={16}/>{isEditingCartItem?'Cancelar edición':'Volver'}</button>
       <span aria-hidden="true">›</span><span>Menú</span><span aria-hidden="true">›</span><span aria-current="page">{p.n}</span>
     </nav>
     <ProductHeading p={p}/>
+    <ProductStock issues={stock}/>
     <div className="combo-builder">
       <aside className="combo-builder__visual" aria-label="Vista previa del combo">
         <div className="combo-preview" role="group" aria-label={`Vista previa actualizada: ${details.join(', ')||p.n}`} data-speech-read={`Vista previa de ${p.n}. ${details.join(', ')||'Aún no has personalizado el combo'}. Precio ${money(unitPrice)} por unidad.`}>
@@ -378,7 +324,6 @@ function ProductBuilder({p}){
           <p className="font-extrabold">{p.n}</p>
           <p className="text-sm text-muted">{p.d}</p>
           <p className="mt-2 text-2xl font-black text-brand" aria-live="polite" data-speech-read={`Precio actual ${money(unitPrice)} por unidad.`}>{money(unitPrice)} <span className="text-sm font-bold text-muted">por unidad</span></p>
-          {isMobileAR&&<button type="button" className="ghost mt-3 inline-flex min-h-11 items-center gap-2" onClick={openViewer}><AppIcon name="Ruler" size={17}/>Ver tamaño real en AR / Comparar escala</button>}
         </div>
         <section className="combo-summary" aria-labelledby="combo-summary-title">
           <h2 id="combo-summary-title" className="font-extrabold">Tu combo hasta ahora</h2>
@@ -387,7 +332,7 @@ function ProductBuilder({p}){
               const label=step.key==='drink'?'Bebida':step.title
               const value=summaryFor(step)
               return <li key={step.key}>
-                <button type="button" className="combo-summary__item" disabled={index>activeStep} aria-label={`${label}: ${value}. ${index>activeStep?'Completa primero los pasos anteriores.':'Editar este paso.'}`} onClick={()=>goToStep(index)} data-speech-read={`${label}: ${value}. ${index>activeStep?'Completa primero los pasos anteriores.':'Ir a editar '+step.title+'.'}`}>
+                <button type="button" className="combo-summary__item" disabled={index>activeStep} onClick={()=>goToStep(index)} data-speech-read={`${label}: ${value}. ${index>activeStep?'Completa primero los pasos anteriores.':'Ir a editar '+step.title+'.'}`}>
                   <span className="combo-summary__category">{label}</span>
                   <span className="combo-summary__value">{value}</span>
                   <AppIcon name="ChevronRight" size={15}/>
@@ -402,7 +347,6 @@ function ProductBuilder({p}){
       </aside>
 
       <div className="min-w-0">
-        {!viewer?<>
           <nav className="stepper" aria-label="Pasos para personalizar el producto">
             {steps.map((step,index)=>{
               const count=countFor(step),summary=selectedFor(step).map(id=>optionFor(step,id)?.label).filter(Boolean).join(', ')
@@ -410,9 +354,10 @@ function ProductBuilder({p}){
               const active=!review&&index===activeStep
               const status=active?'Paso actual':complete?'Completado':'Pendiente'
               return <div key={step.key} className={'stepper__item '+(complete?'is-complete ':'')+(active?'is-active':'')}>
-                <button type="button" className="stepper__button" disabled={index>activeStep} aria-current={active?'step':undefined} aria-label={`Paso ${index+1}: ${step.title}. ${step.required?'Obligatorio':'Opcional'}. ${status}.${index>activeStep?' Completa los pasos anteriores para continuar.':''}`} onClick={()=>goToStep(index)} data-speech-read={`Paso ${index+1}: ${step.title}. ${step.required?'Obligatorio':'Opcional'}. ${status}. Selección ${count} de ${step.max}.${summary?' Seleccionado: '+summary:''}`}>
+                <button type="button" className="stepper__button" disabled={index>activeStep} aria-current={active?'step':undefined} onClick={()=>goToStep(index)} data-speech-read={`Paso ${index+1}: ${step.title}. ${step.required?'Obligatorio':'Opcional'}. ${status}. Selección ${count} de ${step.max}.${summary?' Seleccionado: '+summary:''}`}>
                   <span className="stepper__node">{complete?<AppIcon name="Check" size={15}/>:index+1}</span>
                   <span className="stepper__title">{step.title}</span>
+                  {complete&&<span className="sr-only">Completado</span>}
                 </button>
                 {index<steps.length-1&&<span className={'stepper__connector '+(complete?'is-complete':'')} aria-hidden="true"/>}
               </div>
@@ -436,15 +381,16 @@ function ProductBuilder({p}){
               <div className="grid gap-2">
                 {current.options.map((option,index)=>{
                   const checked=current.multiple?selection[current.key].includes(option.id):selection[current.key]===option.id
+                  const blocked=unavailable(current,option)
                   const inputType=current.multiple?'checkbox':'radio',inputId=`choice-${p.id}-${current.key}-${option.id}`
                   return <div key={option.id} className={'choice-card '+(checked?'is-selected':'')} data-speech-read={`${option.label}. ${option.price?`Adicional ${money(option.price)}.`:'Incluido.'} ${checked?'Seleccionado.':'No seleccionado.'}`}>
-                    <input id={inputId} ref={index===0?element=>{inputRefs.current[current.key]=element}:undefined} type={inputType} name={`choice-${p.id}-${current.key}`} value={option.id} checked={checked} required={!current.multiple&&current.required&&index===0} aria-describedby={index===0?`step-help-${current.key} step-count-${current.key}`:undefined} onChange={event=>choose(current,option,event.target.checked)}/>
+                    <input id={inputId} ref={index===0?element=>{inputRefs.current[current.key]=element}:undefined} type={inputType} name={`choice-${p.id}-${current.key}`} value={option.id} checked={checked} disabled={blocked&&!(current.multiple&&checked)} required={!current.multiple&&current.required&&index===0} aria-describedby={index===0?`step-help-${current.key} step-count-${current.key}`:undefined} onChange={event=>choose(current,option,event.target.checked)}/>
                     <label htmlFor={inputId} className="choice-card__option">
                       <ReferenceImage src={option.image} alt={option.imageAlt||`Fotografía referencial de ${option.label}`} label={option.label}/>
                       <span className="min-w-0"><span className="block font-bold">{option.label}</span><span className="text-sm text-muted">{option.price?`+${money(option.price)}`:'Incluido'}</span></span>
                     </label>
                     <span className="choice-card__state">
-                      {checked?<><AppIcon name="CircleCheck" size={18}/><span>Seleccionado</span></>:'Seleccionar'}
+                      {blocked?'Agotado en este local':checked?<><AppIcon name="CircleCheck" size={18}/><span>Seleccionado</span></>:'Seleccionar'}
                     </span>
                   </div>
                 })}
@@ -476,7 +422,7 @@ function ProductBuilder({p}){
             {error&&<p className="err mt-2" role="alert" aria-live="assertive">{error}</p>}
             <div className="mt-4 flex flex-wrap justify-between gap-2">
               <button type="button" className="ghost" onClick={()=>{setReview(false);setAdded(false);focusPanel()}}>Volver a editar pasos</button>
-              <button type="button" className="btn btn-sun" onClick={addProduct} disabled={added}>{added?(isEditingCartItem?'Cambios guardados':'Agregado al carrito'):(isEditingCartItem?'Guardar cambios · ':'Agregar ')+money(unitPrice*quantity)}</button>
+              <button type="button" className="btn btn-sun" onClick={addProduct} disabled={added||stock.length>0}>{added?(isEditingCartItem?'Cambios guardados':'Agregado al carrito'):(isEditingCartItem?'Guardar cambios · ':'Agregar ')+money(unitPrice*quantity)}</button>
             </div>
             {added&&<div className="mt-3 flex flex-wrap items-center justify-between gap-2" role="status" aria-live="polite">
               <p className="okm">Producto agregado al carrito.</p>
@@ -484,61 +430,34 @@ function ProductBuilder({p}){
               <button type="button" className="link text-brand" onClick={back}>Seguir comprando</button>
             </div>}
           </section>}
-        </>:viewer==='notice'
-          ?<ArNoticeModal onClose={closeViewer} onSimulate={()=>setViewer('simulator')}/>
-          :<ArSimulator onClose={closeViewer} initialBurger={selection.burger||'regular'} initialFries={selection.fries||'regular'}/>}
       </div>
     </div>
   </div>
 }
 
-function simpleOptions(p){
-  if(p.id==='x1')return FRIES
-  if(p.id==='x2')return DRINKS
-  if(p.c==='hamb'){
-    const name=p.n.replace(/^Hamburguesa\s+/i,'')
-    return [
-      {id:'regular',label:`${name} Regular`,price:0,image:BURGER_IMAGES[0]},
-      {id:'medium',label:`${name} Mediana`,price:3,image:BURGER_IMAGES[1]},
-      {id:'large',label:`${name} Grande`,price:6,image:BURGER_IMAGES[2]}
-    ]
-  }
-  if(p.c==='pollo')return [
-    {id:'regular',label:'Porción Regular',price:0,image:p.image},
-    {id:'large',label:'Porción Grande',price:4,image:p.image}
-  ]
-  return [
-    {id:'regular',label:'Tamaño Regular',price:0,image:p.image},
-    {id:'medium',label:'Tamaño Mediano',price:3,image:p.image},
-    {id:'large',label:'Tamaño Grande',price:6,image:p.image}
-  ]
-}
-
-function restoreSimpleOption(options,line){
-  if(!line)return ''
-  const saved=line.selection?.simple
-  if(options.some(option=>option.id===saved))return saved
-  return options.find(option=>norm(line.o||'').includes(norm(option.label)))?.id||''
-}
-
 function SimpleProductPage({p}){
   const{add,backFromProduct,cartEditItem,isEditingCartItem,ad}=useStore()
   const{registerProductVoiceHandler}=useVoice()
-  const options=simpleOptions(p)
+  const steps=configurationSteps(p),options=steps[0].options
   const voiceStep={key:p.id==='x1'?'fries':p.id==='x2'?'drink':p.c==='hamb'?'burger':'simple',options}
   const editingLine=cartEditItem?.id===p.id?cartEditItem:null
-  const[selected,setSelected]=useState(()=>restoreSimpleOption(options,editingLine)),[quantity,setQuantity]=useState(editingLine?.q||1),[error,setError]=useState(''),[added,setAdded]=useState(false)
+  const[selected,setSelected]=useState(()=>restoreConfiguration(steps,editingLine).simple),[quantity,setQuantity]=useState(editingLine?.q||1),[error,setError]=useState(''),[added,setAdded]=useState(false)
   const firstOption=useRef(null),voiceHandlerRef=useRef(null)
   const active=options.find(option=>option.id===selected)
-  const total=p.p+(active?.price||0)
+  const {unitPrice:total}=configurationDetails(p,steps,{simple:selected})
+  const stock=configurationAvailability(ad,p,{simple:selected})
+  const unavailable=option=>productUnavailable(ad,p.id)||optionUnavailable(ad,p.id,'simple',option.id)
   const dispatchMode=editingLine?.mode!==undefined?editingLine.mode:ad?.type
   useEffect(()=>{
-    setSelected(restoreSimpleOption(options,editingLine));setQuantity(editingLine?.q||1);setError('');setAdded(false)
+    setSelected(restoreConfiguration(steps,editingLine).simple);setQuantity(editingLine?.q||1);setError('');setAdded(false)
   },[p.id,editingLine?.k])
   const addProduct=()=>{
     if(!active){setError('Selecciona una opción obligatoria antes de agregar.');firstOption.current?.focus();return false}
+    if(stock.length){setError('Cambia de local o elige una opción disponible.');return false}
+    const configured=configuredCartOptions(p,steps,{simple:selected},quantity)
+    if(!configured){setError('Revisa la cantidad.');return false}
     const saved=add(p,{
-      u:total,q:quantity,o:active.label,selection:{simple:active.id},
+      ...configured,
       mode:dispatchMode??null,
       address:editingLine?.address!==undefined?editingLine.address:ad
     })
@@ -546,13 +465,15 @@ function SimpleProductPage({p}){
     setAdded(true);setError('')
     return true
   }
-  useEffect(()=>registerProductVoiceHandler(command=>voiceHandlerRef.current?.(command)),[registerProductVoiceHandler])
-  voiceHandlerRef.current=command=>{
+  useEffect(()=>registerProductVoiceHandler((command,intent)=>voiceHandlerRef.current?.(command,intent)),[registerProductVoiceHandler])
+  voiceHandlerRef.current=(command,intent)=>{
     const s=norm(command),success=message=>({message}),error=message=>({message,error:true})
     if(/opciones|repite|que puedo elegir|lista/.test(s)){
-      return success(`Opciones de ${p.n}: ${options.map(option=>`${option.label}, ${option.price?`adicional ${money(option.price)}`:'incluido'}`).join('; ')}.`)
+      const labels=options.map(option=>option.label+', '+(unavailable(option)
+        ?'agotada en este local':option.price?'adicional '+money(option.price):'incluida'))
+      return success('Opciones de '+p.n+': '+labels.join('; ')+'.')
     }
-    if(/(agregar|anadir|confirmar).*(carrito|pedido)|carrito/.test(s)){
+    if(intent?.id==='customization.add'){
       if(added)return success('Este producto ya está en el carrito.')
       return addProduct()
         ?success(`${p.n} ${isEditingCartItem?'actualizado en':'agregado al'} carrito por ${money(total*quantity)}.`)
@@ -560,6 +481,7 @@ function SimpleProductPage({p}){
     }
     const option=voiceOptionFor(voiceStep,command)
     if(!option)return null
+    if(unavailable(option))return error(option.label+' está agotada en este local.')
     setSelected(option.id);setError('');setAdded(false)
     return success(`${option.label} seleccionada ${option.price?`con un adicional de ${money(option.price)}`:'incluida'}. La vista previa y el precio se actualizaron. Di “agregar al carrito” para continuar.`)
   }
@@ -569,6 +491,7 @@ function SimpleProductPage({p}){
       <span aria-hidden="true">›</span><span>Menú</span><span aria-hidden="true">›</span><span aria-current="page">{p.n}</span>
     </nav>
     <ProductHeading p={p}/>
+    <ProductStock issues={stock}/>
     <div className="simple-product">
       <section aria-label={`Imagen referencial de ${p.n}`} className="rounded-2xl border border-line bg-card p-3">
         <ReferenceImage src={active?.image||p.image} alt={`Imagen referencial de ${active?.label||p.n}`} label={active?.label||p.n} className="simple-product__image"/>
@@ -583,10 +506,10 @@ function SimpleProductPage({p}){
           <legend className="sr-only">Opciones de {p.n}</legend>
           <div className="grid gap-2">
             {options.map((option,index)=><label key={option.id} className={'choice-option '+(selected===option.id?'is-selected':'')}>
-              <input ref={index===0?firstOption:null} type="radio" name={`simple-${p.id}`} required checked={selected===option.id} onChange={()=>{setSelected(option.id);setError('');setAdded(false)}}/>
+              <input ref={index===0?firstOption:null} type="radio" name={`simple-${p.id}`} required checked={selected===option.id} disabled={unavailable(option)} onChange={()=>{setSelected(option.id);setError('');setAdded(false)}}/>
               <ReferenceImage src={option.image} alt={option.imageAlt||`Fotografía referencial de ${option.label}`} label={option.label} className="simple-product__option-image"/>
               <span className="flex-1"><span className="block font-bold">{option.label}</span><span className="text-sm text-muted">{option.price?`+${money(option.price)}`:'Incluido'}</span></span>
-              {selected===option.id?<span className="inline-flex items-center gap-1 font-bold"><AppIcon name="CircleCheck" size={17}/>Seleccionado</span>:<span>Seleccionar</span>}
+              {unavailable(option)?<span>Agotado en este local</span>:selected===option.id?<span className="inline-flex items-center gap-1 font-bold"><AppIcon name="CircleCheck" size={17}/>Seleccionado</span>:<span>Seleccionar</span>}
             </label>)}
           </div>
           <p id="simple-choice-status" className="mt-2 text-sm" role={error?'alert':'status'} aria-live={error?'assertive':'polite'}>
@@ -600,7 +523,7 @@ function SimpleProductPage({p}){
           <button type="button" className="grid h-9 w-9 place-items-center rounded-lg border-2 border-line bg-surface" aria-label="Sumar cantidad" onClick={()=>{setQuantity(value=>value+1);setAdded(false)}}><AppIcon name="Plus" size={16}/></button>
         </div>
         {dispatchMode&&<p className="text-sm text-muted">Modalidad guardada: {dispatchMode==='delivery'?'Delivery':'Retiro en tienda'}</p>}
-        <button type="button" className="btn btn-sun mt-4 w-full" onClick={addProduct} disabled={added}>{added?(isEditingCartItem?'Cambios guardados':'Agregado al carrito'):(isEditingCartItem?'Guardar cambios · ':'Agregar al carrito · ')+money(total*quantity)}</button>
+        <button type="button" className="btn btn-sun mt-4 w-full" onClick={addProduct} disabled={added||stock.length>0}>{added?(isEditingCartItem?'Cambios guardados':'Agregado al carrito'):(isEditingCartItem?'Guardar cambios · ':'Agregar al carrito · ')+money(total*quantity)}</button>
         {added&&<div className="mt-3 flex flex-wrap items-center justify-between gap-2" role="status" aria-live="polite">
           <p className="okm">Producto agregado al carrito.</p>
           <button type="button" className="ghost" onClick={backFromProduct}>Seguir comprando</button>
@@ -614,7 +537,7 @@ function SimpleProductPage({p}){
 export default function ProductBuilderPage(){
   const{product,go,cartEditItem}=useStore()
   if(!product)return <div className="mx-auto max-w-4xl p-4" role="alert"><p>No hay un producto seleccionado.</p><button className="btn mt-2" onClick={()=>go('menu')}>Volver al menú</button></div>
-  const builder=['black','epica','combos','promos','menus'].includes(product.c)
+  const builder=usesBundleBuilder(product)
   const key=product.id+':'+(cartEditItem?.k||'new')
   return builder?<ProductBuilder key={key} p={product}/>:<SimpleProductPage key={key} p={product}/>
 }

@@ -1,5 +1,8 @@
 import { norm } from './products.js'
 
+const NEXT_STEP=/^(siguiente|paso siguiente|continuar|avanzar)(?:\s+paso)?$/
+const PREVIOUS_STEP=/^(anterior|paso anterior|volver un paso)$/
+
 export const VOICE_INTENTS=[
   {id:'navigation.home',scope:'navigation',pattern:/^(?:(?:quiero|por favor|puedes)\s+)?(?:(?:ir|ve|llevarme|llevame|entrar|entra|navegar|navega|abrir|abre|ver|muestrame)\s+(?:(?:a|al|la|el)\s+)?)?(inicio|pagina principal|home)$/},
   {id:'navigation.menu',scope:'navigation',pattern:/^(?:(?:quiero|por favor|puedes)\s+)?(?:(?:ir|ve|llevarme|llevame|entrar|entra|navegar|navega|abrir|abre|ver|muestrame)\s+(?:(?:a|al|la|el)\s+)?)?(menu|carta)(?:\s+principal)?$/},
@@ -8,25 +11,28 @@ export const VOICE_INTENTS=[
   {id:'navigation.login',scope:'navigation',pattern:/^(iniciar sesion|inicia sesion|login|ingresar|ir a iniciar sesion|abrir mi cuenta)$/},
   {id:'accessibility.open',scope:'accessibility',pattern:/^(?:(?:quiero|por favor)\s+)?(?:(?:abrir|abre|ver|ir a|ve a)\s+)?accesibilidad$/},
   {id:'cart.open',scope:'cart',pattern:/^(?:(?:quiero|por favor|puedes)\s+)?(?:(?:ir|ve|llevarme|llevame|abrir|abre|ver|mostrar)\s+(?:(?:a|al|el)\s+)?)?(?:mi\s+)?carrito$/},
+  {id:'cart.summary',scope:'cart',pattern:/^(?:(?:ver|mostrar|dime|cual es)\s+(?:el\s+)?)?(?:resumen (?:del )?carrito|total del carrito)$/},
+  {id:'accessibility.text-size',scope:'accessibility',pattern:/aumentar texto|texto mas grande|\d{3}%? texto/},
+  {id:'cart.increase',scope:'cart',pattern:/^(?:aumentar|aumenta|sumar|agregar una unidad a)\s+(.+)$/},
+  {id:'cart.decrease',scope:'cart',pattern:/^(?:disminuir|disminuye|restar|quitar una unidad (?:a|de))\s+(.+)$/},
+  {id:'cart.remove',scope:'cart',pattern:/^(?:(?:quitar|quita) del carrito|eliminar|elimina|quita)\s+(.+)$/},
+  {id:'customization.add',scope:'customization',pattern:/^(?:confirmar\s+)?(?:agregar|agrega|anadir|anade)(?:\s+(?:este|el|mi) (?:producto|combo))?(?:\s+(?:al carrito|al pedido))?$|^confirmar\s+(?:carrito|pedido)$/},
   {id:'product.search',scope:'catalog',pattern:/^(buscar|busca|encuentra)\s+.+/},
   {id:'product.open',scope:'catalog',pattern:/^(agregar|agrega|anadir|anade|pon|personalizar|configurar|quiero|me gustaria|elige|selecciona|escoge|abre|abrir|muestrame|ver)\s+.+/},
   {id:'customization.size',scope:'customization',pattern:/\b(regular|mediana|mediano|grande)\b/},
-  {id:'customization.add',scope:'customization',pattern:/^(agregar|agrega|añadir|anadir)( al carrito)?$/},
-  {id:'customization.next',scope:'customization',pattern:/^(siguiente|paso siguiente|continuar|avanzar)(\s+paso)?$/},
-  {id:'customization.previous',scope:'customization',pattern:/^(anterior|paso anterior|volver un paso)$/},
+  {id:'customization.next',scope:'customization',pattern:NEXT_STEP},
+  {id:'customization.previous',scope:'customization',pattern:PREVIOUS_STEP},
   {id:'customization.options',scope:'customization',pattern:/opciones|repite|que puedo elegir|lista de opciones/},
-  {id:'customization.remove',scope:'customization',pattern:/^(quitar|retirar|sin)\s+.+/},
+  {id:'customization.remove',scope:'customization',pattern:/^(quita|quitar|retirar|sin)\s+.+/},
   {id:'cart.coupon',scope:'cart',pattern:/^(aplicar|aplica|usa|usar|poner)\s+cupon\s+[a-z0-9]+$/},
   {id:'cart.checkout',scope:'cart',pattern:/^(ir a pagar|completar compra|pagar|continuar al pago)$/},
   {id:'cart.undo',scope:'cart',pattern:/^(deshacer|recuperar ultimo)$/},
   {id:'cart.edit',scope:'cart',pattern:/^(editar|edita)\s+(producto|item|articulo)?\s*\d*$/},
-  {id:'cart.increase',scope:'cart',pattern:/^(aumentar|aumenta|sumar|agregar una unidad a)\s+.+/},
-  {id:'cart.decrease',scope:'cart',pattern:/^(disminuir|disminuye|restar|quitar una unidad (a|de))\s+.+/},
-  {id:'checkout.previous',scope:'checkout',pattern:/^(paso anterior|volver a envio|volver al pedido)$/},
-  {id:'checkout.next',scope:'checkout',pattern:/^(siguiente paso|continuar|avanzar)(\s+paso)?$/},
-  {id:'checkout.payment.card',scope:'checkout',pattern:/^(pagar|elegir|usar)\s+(con\s+)?tarjeta$/},
-  {id:'checkout.payment.wallet',scope:'checkout',pattern:/^(pagar|elegir|usar)\s+(con\s+)?(yape|plin)$/},
-  {id:'checkout.payment.cash',scope:'checkout',pattern:/^(pagar|elegir|usar)\s+(en\s+)?efectivo$/},
+  {id:'checkout.previous',scope:'checkout',pattern:/^(anterior|paso anterior|volver un paso|volver a envio|volver al pedido)$/},
+  {id:'checkout.next',scope:'checkout',pattern:NEXT_STEP},
+  {id:'checkout.payment.card',scope:'checkout',pattern:/^(?:(?:pagar|elegir|usar)\s+(?:con\s+)?)?tarjeta(?: de (?:credito|debito))?$/},
+  {id:'checkout.payment.wallet',scope:'checkout',pattern:/^(?:(?:pagar|elegir|usar)\s+(?:con\s+)?)?(yape|plin)$/},
+  {id:'checkout.payment.cash',scope:'checkout',pattern:/^(?:(?:pagar|elegir|usar)\s+(?:en\s+)?|pago\s+)?efectivo$|^contra entrega$/},
   {id:'checkout.location',scope:'checkout',pattern:/^(mi ubicacion|usar mi ubicacion actual|buscar direccion|cambiar direccion)$/},
   {id:'checkout.address',scope:'checkout',pattern:/^(mi )?direccion( es)?\s+.+/},
   {id:'checkout.email',scope:'checkout',pattern:/^(mi )?correo( electronico)?( es)?\s+.+/},
@@ -36,7 +42,6 @@ export const VOICE_INTENTS=[
   {id:'accessibility.reader.off',scope:'accessibility',pattern:/^(desactivar|apagar)\s+(lectura|lectura asistida)$/},
   {id:'accessibility.high-contrast',scope:'accessibility',pattern:/alto contraste/},
   {id:'accessibility.color-vision',scope:'accessibility',pattern:/protanopia|deuteranopia|tritanopia|daltonismo/},
-  {id:'accessibility.text-size',scope:'accessibility',pattern:/aumentar texto|texto mas grande|\d{3}%? texto/},
   {id:'accessibility.letter-spacing',scope:'accessibility',pattern:/espaciado (de )?texto/}
 ]
 
@@ -51,9 +56,15 @@ export function tokenizeVoiceText(value,{removeStopWords=true}={}){
   return removeStopWords?tokens.filter(token=>!STOP_WORDS.has(token)):tokens
 }
 
-export function matchVoiceIntent(value){
+export function matchVoiceIntent(value,{view}={}){
   const normalized=normalizeVoiceText(value)
-  return VOICE_INTENTS.find(intent=>intent.pattern.test(normalized))||null
+  if(view==='product'&&/^quita\s/.test(normalized)&&!/\bdel carrito\b/.test(normalized)){
+    return VOICE_INTENTS.find(intent=>intent.id==='customization.remove')
+  }
+  const contextual=view==='checkout'
+    ? VOICE_INTENTS.find(intent=>intent.scope==='checkout'&&intent.pattern.test(normalized))
+    : null
+  return contextual||VOICE_INTENTS.find(intent=>intent.pattern.test(normalized))||null
 }
 
 export function levenshteinDistance(first,second){

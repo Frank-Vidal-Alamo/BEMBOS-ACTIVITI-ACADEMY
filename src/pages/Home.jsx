@@ -28,6 +28,7 @@ export default function Home(){
   const s=S[i]
   const more=(v,c)=><button className="link text-sm text-brand" onClick={()=>c?go('cat',c):go(v)}>Ver todo</button>
   return <div className="max-w-6xl mx-auto p-4">
+    <h1 className="sr-only">Bembos · Inicio</h1>
     <section aria-label="Banner" aria-roledescription="carrusel" className="promo-hero relative rounded-2xl border-2 border-line p-8 min-h-[250px] flex flex-col justify-center gap-3 text-white bg-gradient-to-br from-[#05021f] to-brand">
       <img className="promo-hero__photo" src={s[4]} alt="" aria-hidden="true"/>
       <span className="promo-hero__shade" aria-hidden="true"/>
@@ -50,7 +51,10 @@ export default function Home(){
       </div>
       <button className="w-10 h-10 rounded-lg bg-soft border-2 border-line" aria-label="Categorías siguientes" onClick={()=>sc.current.scrollBy({left:300,behavior:'smooth'})}><AppIcon name="ChevronRight"/></button>
     </div>
-    {ld?<div className="grid-p" aria-busy="true" aria-label="Cargando productos">{[1,2,3,4].map(k=><div key={k} className="h-52 rounded-2xl bg-line animate-pulse"/>)}</div>:<>
+    {ld?<div role="status">
+      <span className="sr-only">Cargando productos</span>
+      <div className="grid-p" aria-hidden="true">{[1,2,3,4].map(k=><div key={k} className="h-52 rounded-2xl bg-line animate-pulse"/>)}</div>
+    </div>:<>
       <Section title="Black Week" list={P.filter(p=>p.c==='black')} right={more('cat','black')}/>
       <Section title="Promos Exclusivas" list={P.filter(p=>p.c==='promos').slice(0,5)} right={more('promos')}/>
       <Section title="Las mejores hamburguesas" list={byCat('hamb')}/>

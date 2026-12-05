@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useStore } from '../context/StoreContext'
 import { useVoice } from '../context/VoiceContext'
-import { LOC } from '../data/locales'
+import { availabilityLocation, cartAvailability, pickupFor, pickupLocations as PICKUP_LOCALES } from '../data/availability'
 import { money, norm, P } from '../data/products'
 import AppIcon from '../components/AppIcon'
+import ChoiceRadio from '../components/ChoiceRadio'
 import {
   formatCardNumber, isValidCardNumber, isValidEmail, isValidExpiry, isValidSecurityCode
 } from './checkoutValidation'
 
 const LIMA_CENTER={lat:-12.1211,lon:-77.0297}
+const DEMO_ADDRESS='Miraflores, Lima (ubicación de demostración)'
+const isLegacyGps=ad=>ad?.type==='delivery'&&ad.text?.startsWith('Ubicación actual (')
 const AREAS=[
   {name:'miraflores',label:'Miraflores',lat:-12.1211,lon:-77.0297},
   {name:'la molina',label:'La Molina',lat:-12.0853,lon:-76.9365},
@@ -16,7 +19,6 @@ const AREAS=[
   {name:'san isidro',label:'San Isidro',lat:-12.0977,lon:-77.0365},
   {name:'surco',label:'Surco',lat:-12.1464,lon:-76.9917}
 ]
-const PICKUP_LOCALES=LOC.filter(local=>local[4]&2)
 const STEPS=['Mi pedido','Envío','Revisa y confirma tu compra']
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value))
 const mapUrl=({lat,lon})=>{
@@ -30,7 +32,7 @@ function CheckoutStepper({step,furthest,onChange,disabled=false}){
       const number=index+1,done=number<step,active=number===step,available=number<=furthest
       return <div key={title} className={'checkout-progress__item '+(done?'is-complete ':'')+(active?'is-active':'')}>
         {index>0&&<span aria-hidden="true" className={'checkout-progress__line '+(done?'is-complete':'')}/>}
-        <button type="button" className="checkout-progress__button" aria-current={active?'step':undefined} aria-label={`Paso ${number}: ${title}${done?', completado':''}`} disabled={!available||disabled} onClick={()=>onChange(number)}>
+        <button type="button" className="checkout-progress__button" aria-current={active?'step':undefined} disabled={!available||disabled} onClick={()=>onChange(number)}>
           <span className="checkout-progress__circle">{done?<AppIcon name="Check" size={17}/>:number}</span>
           <span className="checkout-progress__label">{title}</span>
           {done&&<span className="checkout-progress__done">Completado</span>}
@@ -88,12 +90,11 @@ function CheckoutPage(){
   const[email,setEmail]=useState(user?.e||'')
   const[emailTouched,setEmailTouched]=useState(false)
   const[delivery,setDelivery]=useState(ad?.type||'delivery')
-  const[address,setAddress]=useState(ad?.type==='delivery'?ad.text||'':'')
+  const[address,setAddress]=useState(isLegacyGps(ad)?DEMO_ADDRESS:ad?.type==='delivery'?ad.text||'':'')
   const[reference,setReference]=useState(ad?.reference||'')
-  const[coordinates,setCoordinates]=useState(ad?.coordinates||LIMA_CENTER)
+  const[coordinates,setCoordinates]=useState(isLegacyGps(ad)?LIMA_CENTER:ad?.coordinates||LIMA_CENTER)
   const[mapPoint,setMapPoint]=useState({x:50,y:50})
   const[mapLoaded,setMapLoaded]=useState(false)
-  const[geoStatus,setGeoStatus]=useState('')
   const[mapNotice,setMapNotice]=useState('')
   const[localCode,setLocalCode]=useState(String(ad?.localCode||PICKUP_LOCALES.find(local=>local[1]===ad?.local)?.[0]||PICKUP_LOCALES[0][0]))
   const[method,setMethod]=useState('card')
@@ -114,23 +115,42 @@ function CheckoutPage(){
   const mapRef=useRef(null)
   const dragOrigin=useRef(LIMA_CENTER)
   const voiceHandlerRef=useRef(null)
+  const lastDelivery=useRef(ad)
+  const commitDelivery=data=>{
+    lastDelivery.current=data
+    setAd(data)
+    return data
+  }
+  useEffect(()=>{
+    if(!ad||ad===lastDelivery.current)return
+    lastDelivery.current=ad
+    setDelivery(ad.type)
+    setErrorStep2('')
+    if(ad.type==='retiro'){
+      setLocalCode(availabilityLocation(ad)?.[0]||PICKUP_LOCALES[0][0])
+    }else{
+      setAddress(isLegacyGps(ad)?DEMO_ADDRESS:ad.text||'')
+      setReference(ad.reference||'')
+      setCoordinates(isLegacyGps(ad)?LIMA_CENTER:ad.coordinates||LIMA_CENTER)
+      setMapPoint({x:50,y:50});setMapLoaded(false)
+    }
+  },[ad])
 
   const emailValid=isValidEmail(email)
   const selectedLocal=PICKUP_LOCALES.find(local=>String(local[0])===localCode)||PICKUP_LOCALES[0]
   const addressValid=delivery==='delivery'?address.trim().length>=8:Boolean(selectedLocal)
-  const step2Valid=Boolean(ad)&&addressValid&&ad.type===delivery
+  const deliveryIssues=delivery==='retiro'?cartAvailability(cart,pickupFor(selectedLocal[0])):[]
+  const step2Valid=Boolean(ad)&&addressValid&&ad.type===delivery&&!deliveryIssues.length
   const furthest=step===1?(emailValid?2:1):step===2?(step2Valid?3:2):3
   const cardValid=isValidCardNumber(card.number)&&card.name.trim().length>=3&&isValidExpiry(card.expiry)&&isValidSecurityCode(card.cvv)
 
   const persistDelivery=(type=delivery,nextAddress=address,nextCoords=coordinates,nextReference=reference)=>{
     if(type==='delivery'){
       const data={type,text:nextAddress,reference:nextReference,coordinates:nextCoords}
-      setAd(data)
-      return data
+      return commitDelivery(data)
     }
     const data={type:'retiro',text:`${selectedLocal[1]} · ${selectedLocal[3]}`,local:selectedLocal[1],localCode:String(selectedLocal[0]),pickupAddress:selectedLocal[2]}
-    setAd(data)
-    return data
+    return commitDelivery(data)
   }
 
   const chooseDelivery=type=>{
@@ -158,32 +178,19 @@ function CheckoutPage(){
 
   const chooseLocal=code=>{
     setLocalCode(String(code))
+    setErrorStep2('')
     const local=PICKUP_LOCALES.find(item=>String(item[0])===String(code))
     if(local){
       const data={type:'retiro',text:`${local[1]} · ${local[3]}`,local:local[1],localCode:String(local[0]),pickupAddress:local[2]}
-      setAd(data)
+      commitDelivery(data)
     }
   }
 
-  const fallbackToLima=()=>{
-    const fallback={lat:-12.1211,lon:-77.0297}
-    const fallbackAddress='Miraflores, Lima (ubicación de referencia)'
-    setCoordinates(fallback);setMapPoint({x:50,y:50});setMapLoaded(false);setAddress(fallbackAddress)
-    setReference('Ubicación referencial. Verifica y corrige el domicilio antes de confirmar.')
-    setAd({type:'delivery',text:fallbackAddress,reference:'Ubicación referencial',coordinates:fallback})
-    setGeoStatus('No se pudo acceder al GPS. Mostramos una ubicación referencial en Miraflores; verifica el domicilio.')
-  }
-
-  const useCurrentLocation=()=>{
-    if(!navigator.geolocation){fallbackToLima();return}
-    setGeoStatus('Solicitando permiso de ubicación…')
-    navigator.geolocation.getCurrentPosition(({coords})=>{
-      const next={lat:coords.latitude,lon:coords.longitude}
-      const label=`Ubicación actual (${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)})`
-      setCoordinates(next);setMapPoint({x:50,y:50});setMapLoaded(false);setAddress(label)
-      setAd({type:'delivery',text:label,reference,coordinates:next})
-      setGeoStatus('Ubicación actual seleccionada. Agrega una referencia del domicilio si lo necesitas.')
-    },fallbackToLima,{enableHighAccuracy:true,timeout:10000,maximumAge:60000})
+  const useDemoLocation=()=>{
+    if(coordinates.lat!==LIMA_CENTER.lat||coordinates.lon!==LIMA_CENTER.lon)setMapLoaded(false)
+    setCoordinates(LIMA_CENTER);setMapPoint({x:50,y:50});setAddress(DEMO_ADDRESS)
+    persistDelivery('delivery',DEMO_ADDRESS,LIMA_CENTER,reference)
+    setMapNotice('Ubicación de demostración seleccionada en Miraflores, Lima.')
   }
 
   const coordsForPoint=(point,origin=coordinates)=>({
@@ -236,14 +243,19 @@ function CheckoutPage(){
       setErrorStep2('Elige un local para preparar tu pedido.')
       return
     }
+    if(deliveryIssues.length){
+      setErrorStep2('Hay opciones agotadas en este local. Cambia de local o edita el carrito.')
+      return false
+    }
     persistDelivery()
     setErrorStep2('');setPaymentError('');setStep(3)
+    return true
   }
 
   const goToStep=target=>{
     if(target===1){setStep(1);return}
     if(target===2&&emailValid){setStep(2);return}
-    if(target===3&&emailValid&&step2Valid){setStep(3);return}
+    if(target===3&&emailValid&&step2Valid){continueFromDelivery();return}
   }
 
   const copyPaymentNumber=async()=>{
@@ -262,6 +274,9 @@ function CheckoutPage(){
   }
 
   const validatePayment=()=>{
+    if(store.stockIssues.length)return 'Hay opciones agotadas. Corrige el carrito antes de confirmar.'
+    if(!emailValid)return 'Vuelve a Mi pedido y corrige el correo ficticio antes de confirmar.'
+    if(!step2Valid)return 'Vuelve a Envío y revisa la dirección o el local antes de confirmar.'
     if(method==='card'&&!cardValid)return 'Revisa el número de tarjeta, titular, vencimiento y CVV.'
     if(method==='wallet'&&!/^\d{6}$/.test(approvalCode.trim()))return 'Ingresa el código de aprobación de 6 dígitos.'
     if(method==='delivery'&&cashType==='efectivo'&&Number(cashAmount)<total)return 'El monto recibido debe ser igual o mayor al total.'
@@ -284,16 +299,20 @@ function CheckoutPage(){
     },900)
   }
 
-  voiceHandlerRef.current=command=>{
+  voiceHandlerRef.current=(command,intent)=>{
     const spoken=norm(command)
     const success=message=>({message})
     const error=message=>({message,error:true})
-    if(/^(siguiente|paso siguiente|continuar|avanzar)( paso)?$/.test(spoken)){
+    if(intent?.id==='checkout.next'){
       if(step===1){if(!emailValid)return error('Escribe un correo válido antes de continuar.');continueFromOrder();return success('Avanzando al paso de envío.')}
-      if(step===2){if(!step2Valid)return error('Completa la dirección o elige un local antes de continuar.');continueFromDelivery();return success('Avanzando a revisar y confirmar la compra.')}
+      if(step===2){
+        if(deliveryIssues.length)return error('Hay opciones agotadas en este local. Corrige el carrito o cambia de local.')
+        if(!step2Valid)return error('Completa la dirección o elige un local antes de continuar.')
+        return continueFromDelivery()?success('Avanzando a revisar y confirmar la compra.'):error('Revisa la disponibilidad de tu pedido.')
+      }
       return error('Estás en el último paso. Elige un método de pago o di “confirmar y pagar”.')
     }
-    if(/^(anterior|paso anterior|volver a envio|volver al pedido)$/.test(spoken)){
+    if(intent?.id==='checkout.previous'){
       if(step===3){setStep(2);return success('Volviendo al paso de envío.')}
       if(step===2){setStep(1);return success('Volviendo a los datos del pedido.')}
       return error('Ya estás en el primer paso del checkout.')
@@ -305,20 +324,22 @@ function CheckoutPage(){
     }
     const addressMatch=String(command).match(/^(?:mi\s+)?direcci[oó]n(?:\s+es)?\s+(.+)/i)
     if(addressMatch){
-      chooseDelivery('delivery');updateAddress(addressMatch[1].trim())
-      return success('Dirección de delivery actualizada.')
+      const address=addressMatch[1].trim()
+      chooseDelivery('delivery');updateAddress(address)
+      return address.length>=8?success('Dirección de delivery actualizada.'):error('Escribe una dirección ficticia de al menos 8 caracteres.')
     }
-    if(/^(usar mi ubicacion actual|mi ubicacion)$/.test(spoken)){
-      chooseDelivery('delivery');useCurrentLocation()
-      return success('Solicitando tu ubicación actual. Si no está disponible, usaré una referencia de Lima para que puedas corregirla.')
+    if(/^(usar mi ubicacion actual|mi ubicacion|usar ubicacion de demostracion)$/.test(spoken)){
+      chooseDelivery('delivery');useDemoLocation()
+      return success('Ubicación de demostración seleccionada en Miraflores, Lima.')
     }
     if(/^(delivery|delivery a domicilio)$/.test(spoken)){chooseDelivery('delivery');return success('Delivery a domicilio seleccionado.')}
     if(/^(retiro|retiro en tienda|recoger en tienda)$/.test(spoken)){chooseDelivery('retiro');return success('Retiro en tienda seleccionado.')}
-    if(/^(tarjeta|tarjeta de credito|tarjeta de debito|pagar con tarjeta|elegir tarjeta)$/.test(spoken)){setMethod('card');return success('Pago con tarjeta seleccionado.')}
-    if(/^(yape|plin|pagar con yape|pagar con plin|elegir yape|elegir plin)$/.test(spoken)){setMethod('wallet');setWallet(spoken.includes('plin')?'Plin':'Yape');return success('Pago con '+(spoken.includes('plin')?'Plin':'Yape')+' seleccionado.')}
-    if(/^(efectivo|pago efectivo|pagar en efectivo|contra entrega)$/.test(spoken)){setMethod('delivery');setCashType('efectivo');return success('Pago en efectivo contra entrega seleccionado.')}
+    if(intent?.id==='checkout.payment.card'){setMethod('card');return success('Pago con tarjeta seleccionado.')}
+    if(intent?.id==='checkout.payment.wallet'){setMethod('wallet');setWallet(spoken.includes('plin')?'Plin':'Yape');return success('Pago con '+(spoken.includes('plin')?'Plin':'Yape')+' seleccionado.')}
+    if(intent?.id==='checkout.payment.cash'){setMethod('delivery');setCashType('efectivo');return success('Pago en efectivo contra entrega seleccionado.')}
     if(/^(pos|pago con pos|pos contra entrega)$/.test(spoken)){setMethod('delivery');setCashType('pos');return success('Pago con POS contra entrega seleccionado.')}
-    if(/^(confirmar y pagar|confirmar pago|confirmar compra)$/.test(spoken)){
+    if(intent?.id==='checkout.confirm'){
+      if(busy)return error('El pago de demostración ya se está procesando.')
       if(step!==3)return error('Primero completa los pasos del correo y envío.')
       const issue=validatePayment()
       if(issue)return error(issue)
@@ -327,7 +348,7 @@ function CheckoutPage(){
     }
     return null
   }
-  useEffect(()=>registerViewVoiceHandler(command=>voiceHandlerRef.current?.(command)),[registerViewVoiceHandler])
+  useEffect(()=>registerViewVoiceHandler((command,intent)=>voiceHandlerRef.current?.(command,intent)),[registerViewVoiceHandler])
 
   const cardErrors=emailTouched&&!emailValid
   const mapHref=`https://www.openstreetmap.org/?mlat=${coordinates.lat}&mlon=${coordinates.lon}#map=16/${coordinates.lat}/${coordinates.lon}`
@@ -344,7 +365,7 @@ function CheckoutPage(){
   return <div className="checkout-page">
     <div className="checkout-heading">
       <div>
-        <p className="text-sm font-extrabold uppercase tracking-wide text-brand">Compra segura</p>
+        <p className="text-sm font-extrabold uppercase tracking-wide text-brand">Pedido de demostración</p>
         <h1 id="checkout-title" tabIndex={-1} className="mt-1 text-3xl font-extrabold outline-none">Completa tu pedido</h1>
         <p className="mt-1 text-sm text-muted">Checkout demostrativo: no se procesa ningún cobro real.</p>
       </div>
@@ -352,6 +373,11 @@ function CheckoutPage(){
         <AppIcon name="ArrowLeft" size={17}/>Volver al carrito
       </button>
     </div>
+    {store.stockIssues.length>0&&<div className="stock-alert" role="status">
+      <p><b>Agotado en este local (simulación)</b></p>
+      <p>{store.stockIssues.map(issue=>issue.line.n+': '+issue.label).join(' · ')}</p>
+      <p>Cambia de local en Envío o vuelve al carrito para editar las opciones.</p>
+    </div>}
 
     <CheckoutStepper step={step} furthest={furthest} onChange={goToStep} disabled={busy}/>
 
@@ -363,17 +389,14 @@ function CheckoutPage(){
             <div>
               <p className="text-xs font-extrabold uppercase tracking-wide text-brand">Paso 1</p>
               <h2 id="checkout-step-title" className="text-2xl font-extrabold">Mi pedido</h2>
-              <p className="mt-1 text-sm text-muted">Identifícate para recibir el detalle y seguimiento de tu compra.</p>
+              <p className="mt-1 text-sm text-muted">Datos de contacto para el pedido simulado.</p>
             </div>
           </div>
           {user?.e&&<p className="mb-3 rounded-xl bg-soft p-3 text-sm">Sesión iniciada como <b>{user.n}</b>. Puedes usar otro correo si lo prefieres.</p>}
           <label htmlFor="checkout-email" className="mb-1 block text-sm font-extrabold">Correo electrónico</label>
-          <input id="checkout-email" type="email" autoComplete="email" inputMode="email" className="field" placeholder="nombre@correo.com" value={email} onChange={event=>setEmail(event.target.value)} onBlur={()=>setEmailTouched(true)} aria-invalid={cardErrors} aria-describedby="checkout-email-hint checkout-email-error"/>
-          <p id="checkout-email-hint" className="mt-2 text-sm text-muted">Lo usaremos para identificar tu perfil, notificar estados de compra, guardar el historial y facilitar futuras compras.</p>
-          <p id="checkout-email-error" className="err mt-2" role="alert">{cardErrors?'Ingresa un correo válido, por ejemplo nombre@correo.com.':''}</p>
-          <div className="mt-5 grid gap-2 sm:grid-cols-2" aria-label="Beneficios de identificarte">
-            {['Notificaciones del pedido','Historial de compras','Perfil identificado','Compras más rápidas'].map(item=><p key={item} className="inline-flex items-center gap-2 text-sm"><AppIcon name="Check" size={16}/>{item}</p>)}
-          </div>
+          <input id="checkout-email" type="email" autoComplete="off" inputMode="email" className="field" placeholder="pedido@example.test" value={email} onChange={event=>setEmail(event.target.value)} onBlur={()=>setEmailTouched(true)} aria-invalid={cardErrors} aria-describedby="checkout-email-hint checkout-email-error"/>
+          <p id="checkout-email-hint" className="mt-2 text-sm text-muted">Usa un correo ficticio. El historial de demostración se guarda en este navegador.</p>
+          <p id="checkout-email-error" className="err mt-2" role="alert">{cardErrors?'Ingresa un correo ficticio válido, por ejemplo pedido@example.test.':''}</p>
           <div className="mt-6 flex flex-wrap justify-end gap-3">
             <button type="button" className="btn" disabled={!emailValid} onClick={continueFromOrder}>Continuar a Envío<AppIcon name="ChevronRight" size={17}/></button>
           </div>
@@ -389,27 +412,26 @@ function CheckoutPage(){
             </div>
           </div>
           <div className="checkout-choice-grid" role="radiogroup" aria-label="Modalidad de entrega">
-            <button type="button" role="radio" aria-checked={delivery==='delivery'} className={'checkout-choice '+(delivery==='delivery'?'is-selected':'')} onClick={()=>chooseDelivery('delivery')}>
+            <ChoiceRadio name="delivery-mode" checked={delivery==='delivery'} onChange={()=>chooseDelivery('delivery')}>
               <AppIcon name="Bike" size={23}/><span><b>Delivery a domicilio</b><small>Recíbelo en tu dirección</small></span>{delivery==='delivery'&&<AppIcon name="CircleCheck" size={19}/>}
-            </button>
-            <button type="button" role="radio" aria-checked={delivery==='retiro'} className={'checkout-choice '+(delivery==='retiro'?'is-selected':'')} onClick={()=>chooseDelivery('retiro')}>
+            </ChoiceRadio>
+            <ChoiceRadio name="delivery-mode" checked={delivery==='retiro'} onChange={()=>chooseDelivery('retiro')}>
               <AppIcon name="Store" size={23}/><span><b>Retiro en tienda</b><small>Elige el local más conveniente</small></span>{delivery==='retiro'&&<AppIcon name="CircleCheck" size={19}/>}
-            </button>
+            </ChoiceRadio>
           </div>
 
           {delivery==='delivery'?<>
             <div className="mt-5 flex flex-wrap items-end justify-between gap-3">
-              <div className="min-w-[14rem] flex-1">
+              <div className="min-w-0 grow shrink basis-[15rem]">
                 <label htmlFor="checkout-address" className="mb-1 block text-sm font-extrabold">Dirección y distrito</label>
-                <input id="checkout-address" className="field" autoComplete="street-address" value={address} onChange={event=>updateAddress(event.target.value)} placeholder="Av. Benavides 5350, Miraflores" aria-describedby="checkout-address-hint checkout-address-error"/>
+                <input id="checkout-address" className="field" autoComplete="off" value={address} onChange={event=>updateAddress(event.target.value)} placeholder="Calle de prueba 100, Miraflores" aria-describedby="checkout-address-hint checkout-address-error"/>
               </div>
-              <button type="button" className="btn inline-flex items-center justify-center gap-2" onClick={useCurrentLocation} disabled={geoStatus.startsWith('Solicitando')}>
-                <AppIcon name="LocateFixed" size={17}/>{geoStatus.startsWith('Solicitando')?'Buscando…':'Usar mi ubicación actual'}
+              <button type="button" className="btn inline-flex items-center justify-center gap-2" onClick={useDemoLocation}>
+                <AppIcon name="LocateFixed" size={17}/>Usar ubicación de demostración
               </button>
             </div>
-            <p id="checkout-address-hint" className="mt-2 text-xs text-muted">Puedes escribir calle, número y distrito o mover el pin en el mapa. El mapa es referencial.</p>
+            <p id="checkout-address-hint" className="mt-2 text-xs text-muted">Usa una dirección ficticia. Puedes ajustar el pin del mapa de referencia.</p>
             <div id="checkout-address-error" className="sr-only" aria-live="polite">{address.trim().length<8?'Ingresa una dirección de al menos 8 caracteres.':''}</div>
-            {geoStatus&&<p role="status" className="mt-2 flex items-start gap-2 rounded-xl bg-soft p-3 text-sm"><AppIcon name="MapPin" size={17}/>{geoStatus}</p>}
             <div className="mt-4 flex flex-wrap gap-2" aria-label="Distritos frecuentes">
               {AREAS.slice(0,3).map(area=><button type="button" key={area.name} className="chip" onClick={()=>updateAddress(address?`${address.split(',')[0]}, ${area.label}`:`${area.label}, Lima`)}>{area.label}</button>)}
             </div>
@@ -420,7 +442,7 @@ function CheckoutPage(){
               <div className="flex flex-wrap items-start justify-between gap-2 p-3">
                 <div>
                   <h3 className="font-extrabold">Ubicación de entrega</h3>
-                  <p className="text-xs text-muted">Arrastra el pin o selecciónalo con las flechas del teclado.</p>
+                  <p className="text-xs text-muted">Mueve el pin con los botones, las flechas del teclado o arrastrándolo.</p>
                 </div>
                 <a className="link inline-flex items-center gap-1 text-sm text-brand" href={mapHref} target="_blank" rel="noreferrer"><AppIcon name="Navigation" size={15}/>Abrir mapa</a>
               </div>
@@ -433,6 +455,10 @@ function CheckoutPage(){
                   <AppIcon name="MapPin" size={30}/>
                 </button>
                 <p className="checkout-map__coordinates" aria-live="polite">{coordinates.lat.toFixed(5)}, {coordinates.lon.toFixed(5)}</p>
+              </div>
+              <div className="checkout-map__controls flex flex-wrap gap-2 p-3" role="group" aria-label="Ajustar el pin">
+                {[['Arriba',0,-1],['Abajo',0,1],['Izquierda',-1,0],['Derecha',1,0]].map(([label,x,y])=><button
+                  type="button" className="ghost" key={label} onClick={()=>nudgeMarker(x,y)}>{label}</button>)}
               </div>
               {mapNotice&&<p className="px-3 pt-2 text-xs text-muted" role="status">{mapNotice}</p>}
             </div>
@@ -470,19 +496,19 @@ function CheckoutPage(){
           <fieldset disabled={busy}>
             <legend className="mb-2 font-extrabold">Método de pago</legend>
             <div className="checkout-payment-options" role="radiogroup" aria-label="Método de pago">
-              <button type="button" role="radio" aria-checked={method==='card'} className={'checkout-choice '+(method==='card'?'is-selected':'')} onClick={()=>setMethod('card')}><AppIcon name="CreditCard" size={21}/><span><b>Tarjeta</b><small>Visa · Mastercard · Amex</small></span>{method==='card'&&<AppIcon name="CircleCheck" size={18}/>}</button>
-              <button type="button" role="radio" aria-checked={method==='wallet'} className={'checkout-choice '+(method==='wallet'?'is-selected':'')} onClick={()=>setMethod('wallet')}><AppIcon name="Wallet" size={21}/><span><b>Yape / Plin</b><small>Pago móvil</small></span>{method==='wallet'&&<AppIcon name="CircleCheck" size={18}/>}</button>
-              <button type="button" role="radio" aria-checked={method==='delivery'} className={'checkout-choice '+(method==='delivery'?'is-selected':'')} onClick={()=>setMethod('delivery')}><AppIcon name="Banknote" size={21}/><span><b>Contra entrega</b><small>Efectivo o POS</small></span>{method==='delivery'&&<AppIcon name="CircleCheck" size={18}/>}</button>
+              <ChoiceRadio name="payment-method" checked={method==='card'} onChange={()=>setMethod('card')}><AppIcon name="CreditCard" size={21}/><span><b>Tarjeta</b><small>Visa · Mastercard · Amex</small></span>{method==='card'&&<AppIcon name="CircleCheck" size={18}/>}</ChoiceRadio>
+              <ChoiceRadio name="payment-method" checked={method==='wallet'} onChange={()=>setMethod('wallet')}><AppIcon name="Wallet" size={21}/><span><b>Yape / Plin</b><small>Pago móvil</small></span>{method==='wallet'&&<AppIcon name="CircleCheck" size={18}/>}</ChoiceRadio>
+              <ChoiceRadio name="payment-method" checked={method==='delivery'} onChange={()=>setMethod('delivery')}><AppIcon name="Banknote" size={21}/><span><b>Contra entrega</b><small>Efectivo o POS</small></span>{method==='delivery'&&<AppIcon name="CircleCheck" size={18}/>}</ChoiceRadio>
             </div>
           </fieldset>
 
           {method==='card'&&<fieldset disabled={busy} className="mt-5 rounded-2xl border border-line p-4">
             <legend className="px-1 font-extrabold">Datos de la tarjeta</legend>
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="sm:col-span-2"><label htmlFor="card-number" className="mb-1 block text-sm font-bold">Número de tarjeta</label><input id="card-number" className="field" type="text" inputMode="numeric" autoComplete="cc-number" maxLength={23} placeholder="0000 0000 0000 0000" value={card.number} onChange={event=>setCard(value=>({...value,number:formatCardNumber(event.target.value)}))} aria-invalid={Boolean(card.number)&&!isValidCardNumber(card.number)}/></div>
-              <div className="sm:col-span-2"><label htmlFor="card-name" className="mb-1 block text-sm font-bold">Nombre del titular</label><input id="card-name" className="field" autoComplete="cc-name" value={card.name} onChange={event=>setCard(value=>({...value,name:event.target.value}))} placeholder="Como aparece en la tarjeta"/></div>
-              <div><label htmlFor="card-expiry" className="mb-1 block text-sm font-bold">Vencimiento</label><input id="card-expiry" className="field" type="text" inputMode="numeric" autoComplete="cc-exp" placeholder="MM/AA" maxLength={5} value={card.expiry} onChange={event=>setCard(value=>({...value,expiry:formatExpiry(event.target.value)}))} aria-invalid={Boolean(card.expiry)&&!isValidExpiry(card.expiry)}/></div>
-              <div><label htmlFor="card-cvv" className="mb-1 block text-sm font-bold">CVV</label><input id="card-cvv" className="field" type="password" inputMode="numeric" autoComplete="cc-csc" maxLength={4} value={card.cvv} onChange={event=>setCard(value=>({...value,cvv:event.target.value.replace(/\D/g,'').slice(0,4)}))} placeholder="3 o 4 dígitos"/></div>
+              <div className="sm:col-span-2"><label htmlFor="card-number" className="mb-1 block text-sm font-bold">Número de tarjeta</label><input id="card-number" className="field" type="text" inputMode="numeric" autoComplete="off" maxLength={23} placeholder="0000 0000 0000 0000" value={card.number} onChange={event=>setCard(value=>({...value,number:formatCardNumber(event.target.value)}))} aria-invalid={Boolean(card.number)&&!isValidCardNumber(card.number)}/></div>
+              <div className="sm:col-span-2"><label htmlFor="card-name" className="mb-1 block text-sm font-bold">Nombre del titular</label><input id="card-name" className="field" autoComplete="off" value={card.name} onChange={event=>setCard(value=>({...value,name:event.target.value}))} placeholder="Titular de prueba"/></div>
+              <div><label htmlFor="card-expiry" className="mb-1 block text-sm font-bold">Vencimiento</label><input id="card-expiry" className="field" type="text" inputMode="numeric" autoComplete="off" placeholder="MM/AA" maxLength={5} value={card.expiry} onChange={event=>setCard(value=>({...value,expiry:formatExpiry(event.target.value)}))} aria-invalid={Boolean(card.expiry)&&!isValidExpiry(card.expiry)}/></div>
+              <div><label htmlFor="card-cvv" className="mb-1 block text-sm font-bold">CVV</label><input id="card-cvv" className="field" type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={card.cvv} onChange={event=>setCard(value=>({...value,cvv:event.target.value.replace(/\D/g,'').slice(0,4)}))} placeholder="3 o 4 dígitos"/></div>
             </div>
             <p className="mt-3 text-xs text-muted">Datos solo de demostración: no se envían ni guardan. No ingreses una tarjeta real.</p>
           </fieldset>}
@@ -490,14 +516,14 @@ function CheckoutPage(){
           {method==='wallet'&&<fieldset disabled={busy} className="mt-5 rounded-2xl border border-line p-4">
             <legend className="px-1 font-extrabold">Paga con billetera móvil</legend>
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Billetera móvil">
-              {['Yape','Plin'].map(name=><button type="button" role="radio" key={name} aria-checked={wallet===name} className="chip" onClick={()=>setWallet(name)}>{wallet===name&&'✓ '}{name}</button>)}
+              {['Yape','Plin'].map(name=><ChoiceRadio name="wallet" key={name} checked={wallet===name} onChange={()=>setWallet(name)} chip>{name}</ChoiceRadio>)}
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-[auto_1fr] sm:items-center">
               <div className="checkout-payment-reference" aria-label="Referencia demostrativa, no es un QR de cobro"><span>{wallet}</span><b>999 888 777</b><small>Referencia demo</small></div>
               <div><p className="font-extrabold">Número de pago</p><p className="mt-1 text-2xl font-black tracking-wider">999 888 777</p><button type="button" className="ghost mt-2 inline-flex items-center gap-2" onClick={copyPaymentNumber}><AppIcon name="Copy" size={16}/>Copiar número</button><p className="mt-2 text-xs text-muted">Referencia demostrativa; no genera un cobro real ni un QR bancario.</p></div>
             </div>
             <label htmlFor="approval-code" className="mb-1 mt-4 block text-sm font-bold">Código de aprobación (6 dígitos)</label>
-            <input id="approval-code" className="field max-w-sm" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={approvalCode} onChange={event=>setApprovalCode(event.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Ej. 123456"/>
+            <input id="approval-code" className="field max-w-sm" inputMode="numeric" autoComplete="off" maxLength={6} value={approvalCode} onChange={event=>setApprovalCode(event.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Ej. 123456"/>
             {copyStatus&&<p className="mt-2 text-sm" role="status">{copyStatus}</p>}
           </fieldset>}
 

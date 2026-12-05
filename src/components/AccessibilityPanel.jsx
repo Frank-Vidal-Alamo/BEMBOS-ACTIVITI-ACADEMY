@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useStore } from '../context/StoreContext'
 import { useA11y } from '../context/A11yContext'
 import { useVoice } from '../context/VoiceContext'
@@ -15,22 +14,27 @@ const MD=[
 const TG=[['sp','Espaciado de lectura ampliado'],['hl','Fuente de alta legibilidad'],['simple','Interfaz simplificada'],['fv','Foco de teclado resaltado']]
 
 export default function AccessibilityPanel(){
-  const{setM,toast}=useStore(),{a,setA,reset,reading}=useA11y()
-  const{handsFree,vst,fb,lastTranscript,setHandsFreeMode,stopVoicePlayback,setAssistantOpen}=useVoice()
+  const{setM,toast}=useStore(),{a,setA,reset,reading,audit,setAudit}=useA11y()
+  const{handsFree,vst,fb,lastTranscript,setHandsFreeMode,stopVoicePlayback,assistantOpen,setAssistantOpen}=useVoice()
   const voiceStatus=fb|| (handsFree
     ?vst==='processing'?'Conectando con el micrófono…'
       :vst==='listening'?'Te estoy escuchando. Habla ahora; no hace falta volver a pulsar.'
         :'Escucha continua activa.'
     :'La escucha está apagada. Pulsa “Hablar con el asistente” y permite el micrófono cuando el navegador lo solicite.')
-  const[audit,setAudit]=useState({status:'idle',violations:[],passes:0,incomplete:0,error:''})
   const auditPage=async()=>{
-    setAudit({status:'running',violations:[],passes:0,incomplete:0,error:''})
+    setAudit({status:'running'})
+    setM(null)
     try{
+      // Deja que React cierre el diálogo y habilite la página antes de medir.
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
       const{default:axe}=await import('axe-core')
+      if(document.querySelector('[aria-modal="true"], [inert] #main'))throw new Error('Cierra el diálogo activo y vuelve a intentar.')
       const result=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa','best-practice']}})
       setAudit({status:'complete',violations:result.violations.map(v=>({id:v.id,impact:v.impact,help:v.help,nodes:v.nodes.map(n=>n.target.join(', '))})),passes:result.passes.length,incomplete:result.incomplete.length,error:''})
     }catch(error){
-      setAudit({status:'error',violations:[],passes:0,incomplete:0,error:error instanceof Error?error.message:'No se pudo ejecutar axe-core.'})
+      setAudit({status:'error',error:error instanceof Error?error.message:'No se pudo ejecutar axe-core.'})
+    }finally{
+      setM(current=>current??{t:'a11y'})
     }
   }
   return <Modal t="Accesibilidad" x={()=>setM(null)}>
@@ -57,10 +61,11 @@ export default function AccessibilityPanel(){
       <p className="mt-2 text-sm text-muted">Activa la escucha continua una vez; el asistente seguirá escuchando entre comandos hasta que la detengas. El navegador solicitará permiso para usar el micrófono.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn inline-flex min-h-11 items-center gap-2" aria-pressed={handsFree} onClick={()=>{
-          if(handsFree){setAssistantOpen(true);setM(null);return}
+          const destination=window.matchMedia('(max-width:760px)').matches?{t:'assistant'}:null
+          if(handsFree){setAssistantOpen(true);setM(destination);return}
           setHandsFreeMode(true)
           setAssistantOpen(true)
-          setM(null)
+          setM(destination)
         }}>
           <AppIcon name="Mic" size={18}/>
           {handsFree?'Abrir asistente · escucha activa':'Hablar con el asistente'}
@@ -70,17 +75,17 @@ export default function AccessibilityPanel(){
         </button>}
       </div>
       <p className="mt-2 text-sm text-muted">Activa la escucha una vez y espera a oír “Te estoy escuchando”. No necesitas pulsar el botón entre comandos. La lectura al puntero o al enfocar se pausa durante la escucha para no interrumpir las respuestas del asistente.</p>
-      <p className="a11y-reader-status" role={vst.startsWith('error')?'alert':'status'} aria-live={vst.startsWith('error')?'assertive':'polite'}>
+      {!assistantOpen&&<p className="a11y-reader-status" role={vst.startsWith('error')?'alert':'status'} aria-live={vst.startsWith('error')?'assertive':'polite'}>
         {voiceStatus}
-      </p>
-      {lastTranscript&&<p className="mt-2 text-sm" role="status" aria-live="polite"><b>Última frase reconocida:</b> “{lastTranscript}”.</p>}
+      </p>}
+      {!assistantOpen&&lastTranscript&&<p className="mt-2 text-sm"><b>Última frase reconocida:</b> “{lastTranscript}”.</p>}
       <p className="mt-2 text-sm text-muted">Si el micrófono o el servicio de voz no está disponible, aquí aparecerá el motivo y podrás usar el campo de texto del asistente. Para combos similares, puedes decir “la primera”, “la segunda” o el nombre completo.</p>
       <p className="mt-2 text-sm text-muted">La lectura al enfocar y la velocidad se controlan desde el panel compacto del asistente de voz.</p>
-      <p className="a11y-reader-status" role="status" aria-live="polite">{reading}</p>
+      {!assistantOpen&&<p className="a11y-reader-status" role="status" aria-live="polite">{reading}</p>}
     </section>
     <section aria-labelledby="audit-title" className="mt-5 border-t border-line pt-4">
       <h3 id="audit-title" className="font-extrabold">Auditoría de accesibilidad</h3>
-      <p className="text-sm text-muted">Ejecuta axe-core en la página actual con reglas WCAG 2.0/2.1/2.2 A y AA. Revisa manualmente cada resultado.</p>
+      <p className="text-sm text-muted">El panel se cerrará mientras axe-core comprueba la página y se abrirá con los resultados. Revisa manualmente los hallazgos.</p>
       <button className="btn mt-2" onClick={auditPage} disabled={audit.status==='running'} aria-busy={audit.status==='running'}>{audit.status==='running'?'Analizando…':'Auditar esta página'}</button>
       {audit.status==='running'&&<p className="mt-2" role="status" aria-live="polite">Analizando la página actual con axe-core…</p>}
       {audit.status==='error'&&<p className="err mt-2" role="alert">No se pudo completar la auditoría: {audit.error}</p>}
