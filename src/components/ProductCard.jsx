@@ -24,7 +24,7 @@ export default function ProductCard({p}){
       </div>
       <button className={'favorite-button '+(f?'is-favorite':'')} aria-pressed={f} aria-label={(f?'Quitar de favoritos: ':'Agregar a favoritos: ')+p.n} onClick={()=>fav(p.id)}><AppIcon name="Heart" size={19} fill={f?'currentColor':'none'}/><span className="sr-only">{f?'Guardado':'Favorito'}</span></button>
     </div>
-    <div className="flex justify-between items-end gap-2 mt-auto pt-2 border-t border-line">
+    <div className="product-card__footer mt-auto pt-2 border-t border-line">
       <div>
         {p.o>0&&<p className="text-xs text-muted"><span className="sr-only">Precio regular </span><s>{money(p.o)}</s></p>}
         <p className="text-xl font-black text-brand" aria-label={'Precio '+money(p.p)}>{money(p.p)}</p>

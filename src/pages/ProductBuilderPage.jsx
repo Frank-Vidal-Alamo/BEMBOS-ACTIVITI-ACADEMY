@@ -27,10 +27,10 @@ const SAUCES=[
   {id:'tartara',label:'Salsa tártara',price:0,image:'/products/sauce-tartara.jpg',imageAlt:'Salsa tártara cremosa en un envase individual junto a pollo empanizado.'}
 ]
 const EXTRAS=[
-  {id:'cheese',label:'Queso extra',price:2,image:'/products/extra-cheese.svg'},
-  {id:'bacon',label:'Tocino extra',price:3.5,image:'/products/extra-bacon.svg'},
-  {id:'egg',label:'Huevo',price:2.5,image:'/products/extra-egg.svg'},
-  {id:'fries',label:'Papas extra',price:3.5,image:'/products/extra-fries.svg'}
+  {id:'cheese',label:'Queso extra',price:2,image:'/products/burger-combo.jpg',imageAlt:'Fotografía referencial de hamburguesa con queso derretido.'},
+  {id:'bacon',label:'Tocino extra',price:3.5,image:'/products/burger-grill.jpg',imageAlt:'Fotografía referencial de hamburguesa con tocino.'},
+  {id:'egg',label:'Huevo',price:2.5,image:'/products/burger-grill.jpg',imageAlt:'Fotografía referencial de hamburguesa con huevo.'},
+  {id:'fries',label:'Papas extra',price:3.5,image:'/products/fries.jpg',imageAlt:'Fotografía referencial de papas fritas.'}
 ]
 const EMPTY={burger:'',fries:'',drink:'',sauces:[],extras:[]}
 

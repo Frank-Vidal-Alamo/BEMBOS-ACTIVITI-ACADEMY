@@ -23,8 +23,8 @@ export default function Home(){
   useEffect(()=>{const t=setTimeout(()=>setLd(false),700);return()=>clearTimeout(t)},[])
   const S=[
     ['BLACK WEEK','50% DTO. en combos regulares · válido en web, app y call center','Compra aquí',()=>go('cat','black'),'/products/burger-combo.jpg'],
-    ['Combo Extrema Black','Hamburguesa + papas + gaseosa por S/ 17.90','Personalizar combo',()=>openProduct(P[0]),'/products/burger-bacon.jpg'],
-    ['Promos para 2','Desde S/ 19.90 para compartir','Ver promos',()=>{setVf('2');go('promos')},'/products/burger-classic.jpg']]
+    ['Combo Extrema Black','Hamburguesa + papas + gaseosa por S/\u00a017.90','Personalizar combo',()=>openProduct(P[0]),'/products/burger-bacon.jpg'],
+    ['Promos para 2','Desde S/\u00a019.90 para compartir','Ver promos',()=>{setVf('2');go('promos')},'/products/burger-classic.jpg']]
   const s=S[i]
   const more=(v,c)=><button className="link text-sm text-brand" onClick={()=>c?go('cat',c):go(v)}>Ver todo</button>
   return <div className="max-w-6xl mx-auto p-4">

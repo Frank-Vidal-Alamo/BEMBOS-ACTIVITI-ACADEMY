@@ -69,7 +69,7 @@ export const pauseSpeaking=()=>{
 export function A11yProvider({children}){
   const[a,setA]=useLS('bb_a11y',A0)
   const[reading,setReading]=useState(speechStatus)
-  useEffect(()=>{const r=document.documentElement;r.dataset.m=a.m;r.style.fontSize=a.fs+'%';r.dataset.sp=a.sp?'on':'off';r.dataset.hl=a.hl?'on':'off';r.dataset.simple=a.simple?'on':'off';r.dataset.fv=a.fv?'on':'off';setSpeechRate(a.speechRate)},[a])
+  useEffect(()=>{const r=document.documentElement;r.dataset.m=a.m;r.dataset.fs=a.fs;r.style.fontSize=a.fs+'%';r.dataset.sp=a.sp?'on':'off';r.dataset.hl=a.hl?'on':'off';r.dataset.simple=a.simple?'on':'off';r.dataset.fv=a.fv?'on':'off';setSpeechRate(a.speechRate)},[a])
   useEffect(()=>{
     speechListeners.add(setReading)
     return()=>speechListeners.delete(setReading)

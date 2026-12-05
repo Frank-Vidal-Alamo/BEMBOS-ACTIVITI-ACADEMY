@@ -24,7 +24,7 @@ export const P=[
 ['k1','Nuggets x6','Pollo empanizado con salsa',12.9,0,'pollo','',IMG+'fried-chicken.jpg','pollo,pan rallado','gluten,huevo',480],
 ['l1','Loncherita Bembos','Mini hamburguesa, jugo y fruta',9.9,0,'lonch','',IMG+'burger-combo.jpg','carne,pan,fruta','gluten',420]
 ].map(a=>({id:a[0],n:a[1],d:a[2],p:a[3],o:a[4],c:a[5],t:a[6],image:a[7],ing:a[8].split(','),al:a[9].split(','),k:a[10]}))
-export const COUP={BEMBOSPROMO:{p:.1,t:'10% de descuento'},BEMBOS10:{p:.1,t:'10% de descuento'},BLACK20:{p:.2,min:30,t:'20% en compras desde S/ 30'},PAPAS5:{f:5,t:'S/ 5 de descuento'},LEAL15:{p:.15,t:'15% (canje de Lealtad)'}}
-export const money=n=>'S/ '+n.toFixed(2)
+export const COUP={BEMBOSPROMO:{p:.1,t:'10% de descuento'},BEMBOS10:{p:.1,t:'10% de descuento'},BLACK20:{p:.2,min:30,t:'20% en compras desde S/\u00a030'},PAPAS5:{f:5,t:'S/\u00a05 de descuento'},LEAL15:{p:.15,t:'15% (canje de Lealtad)'}}
+export const money=n=>'S/\u00a0'+n.toFixed(2)
 export const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 export const byCat=c=>P.filter(p=>p.c===c||(c==='combos'&&p.c==='black'))

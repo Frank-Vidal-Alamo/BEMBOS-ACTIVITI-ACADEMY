@@ -2,7 +2,7 @@ import {
   Accessibility, ArrowLeft, BadgePercent, Banknote, Bike, Camera, Check,
   ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Clock3, Copy, CreditCard,
   Download, Drumstick, Flame, GlassWater, GraduationCap, Heart, House, Leaf, LocateFixed,
-  Mail, MapPin, Mic, MicOff, Minus, Navigation, Package, Pause, Pencil, Phone, Play,
+  Mail, MapPin, Menu, Mic, MicOff, Minus, Navigation, Package, Pause, Pencil, Phone, Play,
   Plus, ReceiptText, RotateCcw, Search, Sandwich, ShieldCheck, ShoppingBasket, ShoppingCart, Sparkles, Square,
   Ruler, Star, Store, TicketPercent, Trash2, TriangleAlert, UserRound, Wallet,
   UtensilsCrossed, X, Zap
@@ -11,7 +11,7 @@ import {
 const ICONS={
   Accessibility,ArrowLeft,BadgePercent,Banknote,Bike,Camera,Check,ChevronLeft,
   ChevronRight,CircleAlert,CircleCheck,Clock3,Copy,CreditCard,Download,Drumstick,Flame,
-  GlassWater,GraduationCap,Heart,House,Leaf,LocateFixed,Mail,MapPin,Mic,MicOff,
+  GlassWater,GraduationCap,Heart,House,Leaf,LocateFixed,Mail,MapPin,Menu,Mic,MicOff,
   Minus,Navigation,Package,Pause,Pencil,Phone,Play,Plus,ReceiptText,RotateCcw,Search,Sandwich,
   ShieldCheck,ShoppingBasket,ShoppingCart,Sparkles,Square,Star,Store,TicketPercent,
   Trash2,TriangleAlert,Ruler,UserRound,Wallet,UtensilsCrossed,X,Zap
