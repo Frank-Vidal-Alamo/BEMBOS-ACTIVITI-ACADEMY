@@ -7,6 +7,7 @@ import Footer from './components/Footer'
 import Fabs from './components/Fabs'
 import ModalHost from './components/ModalHost'
 import VoiceAssistant from './components/VoiceAssistant'
+import MobileNavigation from './components/mobile/MobileNavigation'
 import Home from './pages/Home'
 import MenuPage from './pages/MenuPage'
 import Promos from './pages/Promos'
@@ -23,7 +24,7 @@ const PAGES={home:Home,menu:MenuPage,cat:MenuPage,promos:Promos,favs:Favs,locale
 
 function Shell(){
   const{view,q,m,setM,toasts}=useStore(),{a}=useA11y(),{speakResponse,handsFree}=useVoice()
-  useEffect(()=>{const k=e=>{if(e.altKey&&e.key.toLowerCase()==='a'){e.preventDefault();setM({t:'a11y'})}};document.addEventListener('keydown',k);return()=>document.removeEventListener('keydown',k)},[setM])
+  useEffect(()=>{const k=e=>{if(e.altKey&&e.key.toLowerCase()==='a'&&m?.t!=='quick-edit'){e.preventDefault();setM({t:'a11y'})}};document.addEventListener('keydown',k);return()=>document.removeEventListener('keydown',k)},[m,setM])
   useEffect(()=>{
     if(!a.hoverRead||handsFree)return
     let timer,lastPointerTarget,lastFocusTarget
@@ -50,14 +51,15 @@ function Shell(){
   },[a.hoverRead,handsFree,speakResponse])
   const Page=q.trim()?SearchResults:PAGES[view]
   return <>
-    <div inert={m?'':undefined}>
+    <div className={'app-shell'+(view==='product'||view==='checkout'?' app-shell--immersive':'')} inert={m?'':undefined}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:bg-sun focus:text-black focus:p-2 z-50">Saltar al contenido</a>
       <Header/>
       <main id="main" tabIndex={-1} className="outline-none min-h-[60vh]"><Page/></main>
-      <Footer/><Fabs/>{!m&&<VoiceAssistant/>}
+      <Footer/><Fabs/>{!m&&<div className="desktop-assistant"><VoiceAssistant/></div>}
+      <MobileNavigation/>
     </div>
     <ModalHost/>
-    <div className="fixed left-3 bottom-3 z-[60] flex flex-col gap-2" role="status" aria-live="polite">
+    <div className="app-toasts fixed left-3 bottom-3 z-[60] flex flex-col gap-2" role="status" aria-live="polite">
       {toasts.map(t=><div key={t.id} className="bg-neutral-900 text-white border-2 border-white rounded-lg px-4 py-2 font-bold max-w-xs">{t.x}</div>)}
     </div>
   </>

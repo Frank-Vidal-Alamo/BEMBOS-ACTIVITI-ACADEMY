@@ -2,9 +2,12 @@ import { useState } from 'react'
 import { useStore } from '../context/StoreContext'
 import { money } from '../data/products'
 import AppIcon from './AppIcon'
+import { productHasLimitedOptions, productUnavailable } from '../data/availability'
 
 export default function ProductCard({p}){
-  const{favs,fav,openProduct}=useStore()
+  const{favs,fav,openProduct,ad}=useStore()
+  const soldOut=productUnavailable(ad,p.id)
+  const limited=productHasLimitedOptions(ad,p.id)
   const[imageError,setImageError]=useState(false)
   const f=favs.includes(p.id),d=p.o?Math.round((1-p.p/p.o)*100):0
   const category=p.c==='black'?'Black Week':p.c==='promos'?(p.t==='2'?'Promos para 2':'Promo exclusiva'):p.c==='epica'?'Épica Extrema':p.c==='comp'?'Complemento':p.c==='pollo'?'Pollo':p.c==='lonch'?'Loncherita':'Bembos'
@@ -31,6 +34,8 @@ export default function ProductCard({p}){
       </div>
       <button type="button" className="product-card__add" aria-label={'Agregar '+p.n} aria-describedby={'product-card-hint-'+p.id} onClick={configure}><AppIcon name="Plus" size={18} strokeWidth={2.5}/><span>Agregar</span></button>
     </div>
-    <p id={'product-card-hint-'+p.id} className="mt-1 text-right text-xs text-muted">Personaliza las opciones antes de agregar</p>
+    <p id={'product-card-hint-'+p.id} className={soldOut||limited?'stock-note':'mt-1 text-right text-xs text-muted'}>
+      {soldOut?'Agotado en este local · simulación':limited?'Disponibilidad limitada · simulación':'Personaliza las opciones antes de agregar'}
+    </p>
   </article>
 }

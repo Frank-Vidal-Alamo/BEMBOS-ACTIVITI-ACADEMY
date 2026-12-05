@@ -4,32 +4,12 @@ import { useVoice } from '../context/VoiceContext'
 import { canNavigateToStep, canOpenProductReview, continueProductStep } from './productFlow'
 import { money, norm } from '../data/products'
 import {
-  configurationDetails, configurationSteps, configuredCartOptions, EXTRAS, SAUCES, usesBundleBuilder,
+  configurationDetails, configurationSteps, configuredCartOptions, restoreConfiguration, EXTRAS, SAUCES, usesBundleBuilder,
 } from '../data/productConfiguration'
+import { configurationAvailability, optionUnavailable, productUnavailable } from '../data/availability'
 import AppIcon from '../components/AppIcon'
 import ReferenceImage from '../components/ReferenceImage'
-
-const EMPTY={burger:'',fries:'',drink:'',sauces:[],extras:[]}
-
-function restoreBuilderSelection(steps,line){
-  if(!line)return EMPTY
-  const saved=line.selection
-  return steps.reduce((selection,step)=>{
-    const validIds=new Set(step.options.map(option=>option.id))
-    const stored=saved?.[step.key]
-    if(step.multiple){
-      const ids=Array.isArray(stored)?stored.filter(id=>validIds.has(id)):[]
-      if(ids.length){selection[step.key]=ids.slice(0,step.max);return selection}
-    }else if(validIds.has(stored)){
-      selection[step.key]=stored;return selection
-    }
-    const text=norm(line.o||'')
-    const found=step.options.filter(option=>text.includes(norm(option.label)))
-    if(step.multiple)selection[step.key]=found.slice(0,step.max).map(option=>option.id)
-    else if(found[0])selection[step.key]=found[0].id
-    return selection
-  },{...EMPTY,sauces:[],extras:[]})
-}
+import StockLocation from '../components/StockLocation'
 
 function voiceStepFor(steps,command,activeStep){
   const s=norm(command)
@@ -85,11 +65,20 @@ function ProductHeading({p}){
   </div>
 }
 
+function ProductStock({issues}){
+  return <section className="product-stock" aria-label="Disponibilidad del producto">
+    <StockLocation/>
+    {issues.length>0&&<p className="stock-alert" role="status">
+      Agotado en este local: {issues.map(issue=>issue.label).join(', ')}. Cambia de local o elige una alternativa.
+    </p>}
+  </section>
+}
+
 function ProductBuilder({p}){
   const{add,setM,backFromProduct,cartEditItem,isEditingCartItem,ad}=useStore()
   const{registerProductVoiceHandler}=useVoice()
   const steps=configurationSteps(p)
-  const[selection,setSelection]=useState(()=>restoreBuilderSelection(steps,cartEditItem?.id===p.id?cartEditItem:null)),[activeStep,setActiveStep]=useState(0)
+  const[selection,setSelection]=useState(()=>restoreConfiguration(steps,cartEditItem?.id===p.id?cartEditItem:null)),[activeStep,setActiveStep]=useState(0)
   const[quantity,setQuantity]=useState(cartEditItem?.q||1),[error,setError]=useState(''),[review,setReview]=useState(false),[added,setAdded]=useState(false)
   const[focusSignal,setFocusSignal]=useState(0)
   const focusMode=useRef('panel'),panelRef=useRef(null),inputRefs=useRef({})
@@ -97,6 +86,9 @@ function ProductBuilder({p}){
   const editingLine=cartEditItem?.id===p.id?cartEditItem:null
   const dispatchMode=editingLine?.mode!==undefined?editingLine.mode:ad?.type
   const current=steps[activeStep]
+  const stock=configurationAvailability(ad,p,selection)
+  const soldOut=productUnavailable(ad,p.id)
+  const unavailable=(step,option)=>soldOut||optionUnavailable(ad,p.id,step.key,option.id)
   const selectedFor=step=>step.multiple?selection[step.key]:selection[step.key]?[selection[step.key]]:[]
   const optionFor=(step,id)=>step.options.find(option=>option.id===id)
   const countFor=step=>selectedFor(step).length
@@ -112,7 +104,7 @@ function ProductBuilder({p}){
   const details=selectedOptions.map(option=>option.label)
 
   useEffect(()=>{
-    setSelection(restoreBuilderSelection(steps,editingLine))
+    setSelection(restoreConfiguration(steps,editingLine))
     setActiveStep(0);setQuantity(editingLine?.q||1);setError('');setReview(false);setAdded(false)
   },[p.id,editingLine?.k])
 
@@ -143,6 +135,9 @@ function ProductBuilder({p}){
     setActiveStep(index);focusPanel()
   }
   const continueStep=()=>{
+    if(stock.some(issue=>!issue.step||issue.step===current.key)){
+      setError('Elige una opción disponible o cambia el local de retiro.');return
+    }
     const result=continueProductStep(activeStep,steps.length,current.required,countFor(current))
     if(result.type==='invalid'){
       setError(`Selecciona una opción obligatoria en ${current.title.toLowerCase()} para continuar.`)
@@ -172,6 +167,7 @@ function ProductBuilder({p}){
     setSelection(value=>({...value,[step.key]:[...value[step.key],option.id]}))
   }
   const addProduct=()=>{
+    if(stock.length){setError('Resuelve las opciones agotadas antes de guardar.');return false}
     const missing=steps.find(step=>step.required&&!countFor(step))
     if(missing){
       setReview(false);setActiveStep(steps.indexOf(missing))
@@ -204,6 +200,7 @@ function ProductBuilder({p}){
     }
 
     if(/^(siguiente|paso siguiente|continuar|avanzar)/.test(s)){
+      if(stock.some(issue=>!issue.step||issue.step===current.key))return error('Elige una opción disponible o cambia el local.')
       const result=continueProductStep(activeStep,steps.length,current.required,countFor(current))
       if(result.type==='invalid'){
         setError(`Selecciona una opción obligatoria en ${current.title.toLowerCase()}.`)
@@ -252,7 +249,8 @@ function ProductBuilder({p}){
     const askingOptions=/opciones|repite|que puedo elegir|lista/.test(s)
     const targetStep=voiceStepFor(steps,command,activeStep)||(askingOptions?current:null)
     if(askingOptions&&targetStep){
-      const options=targetStep.options.map(option=>`${option.label}, ${option.price?`adicional ${money(option.price)}`:'incluido'}`).join('; ')
+      const options=targetStep.options.map(option=>option.label+', '+(unavailable(targetStep,option)
+        ?'agotada en este local':option.price?'adicional '+money(option.price):'incluida')).join('; ')
       return success(`Opciones de ${targetStep.title}: ${options}.`)
     }
     if(!targetStep)return null
@@ -265,6 +263,7 @@ function ProductBuilder({p}){
       return null
     }
 
+    if(unavailable(targetStep,option)&&intent?.id!=='customization.remove')return error(option.label+' está agotada en este local.')
     const targetIndex=steps.indexOf(targetStep)
     if(!canNavigateToStep(activeStep,targetIndex)){
       return error(`Completemos primero el Paso ${activeStep+1}: ${current.title}. Di “siguiente paso” cuando estés listo.`)
@@ -309,6 +308,7 @@ function ProductBuilder({p}){
       <span aria-hidden="true">›</span><span>Menú</span><span aria-hidden="true">›</span><span aria-current="page">{p.n}</span>
     </nav>
     <ProductHeading p={p}/>
+    <ProductStock issues={stock}/>
     <div className="combo-builder">
       <aside className="combo-builder__visual" aria-label="Vista previa del combo">
         <div className="combo-preview" role="group" aria-label={`Vista previa actualizada: ${details.join(', ')||p.n}`} data-speech-read={`Vista previa de ${p.n}. ${details.join(', ')||'Aún no has personalizado el combo'}. Precio ${money(unitPrice)} por unidad.`}>
@@ -332,7 +332,7 @@ function ProductBuilder({p}){
               const label=step.key==='drink'?'Bebida':step.title
               const value=summaryFor(step)
               return <li key={step.key}>
-                <button type="button" className="combo-summary__item" disabled={index>activeStep} aria-label={`${label}: ${value}. ${index>activeStep?'Completa primero los pasos anteriores.':'Editar este paso.'}`} onClick={()=>goToStep(index)} data-speech-read={`${label}: ${value}. ${index>activeStep?'Completa primero los pasos anteriores.':'Ir a editar '+step.title+'.'}`}>
+                <button type="button" className="combo-summary__item" disabled={index>activeStep} onClick={()=>goToStep(index)} data-speech-read={`${label}: ${value}. ${index>activeStep?'Completa primero los pasos anteriores.':'Ir a editar '+step.title+'.'}`}>
                   <span className="combo-summary__category">{label}</span>
                   <span className="combo-summary__value">{value}</span>
                   <AppIcon name="ChevronRight" size={15}/>
@@ -354,9 +354,10 @@ function ProductBuilder({p}){
               const active=!review&&index===activeStep
               const status=active?'Paso actual':complete?'Completado':'Pendiente'
               return <div key={step.key} className={'stepper__item '+(complete?'is-complete ':'')+(active?'is-active':'')}>
-                <button type="button" className="stepper__button" disabled={index>activeStep} aria-current={active?'step':undefined} aria-label={`Paso ${index+1}: ${step.title}. ${step.required?'Obligatorio':'Opcional'}. ${status}.${index>activeStep?' Completa los pasos anteriores para continuar.':''}`} onClick={()=>goToStep(index)} data-speech-read={`Paso ${index+1}: ${step.title}. ${step.required?'Obligatorio':'Opcional'}. ${status}. Selección ${count} de ${step.max}.${summary?' Seleccionado: '+summary:''}`}>
+                <button type="button" className="stepper__button" disabled={index>activeStep} aria-current={active?'step':undefined} onClick={()=>goToStep(index)} data-speech-read={`Paso ${index+1}: ${step.title}. ${step.required?'Obligatorio':'Opcional'}. ${status}. Selección ${count} de ${step.max}.${summary?' Seleccionado: '+summary:''}`}>
                   <span className="stepper__node">{complete?<AppIcon name="Check" size={15}/>:index+1}</span>
                   <span className="stepper__title">{step.title}</span>
+                  {complete&&<span className="sr-only">Completado</span>}
                 </button>
                 {index<steps.length-1&&<span className={'stepper__connector '+(complete?'is-complete':'')} aria-hidden="true"/>}
               </div>
@@ -380,15 +381,16 @@ function ProductBuilder({p}){
               <div className="grid gap-2">
                 {current.options.map((option,index)=>{
                   const checked=current.multiple?selection[current.key].includes(option.id):selection[current.key]===option.id
+                  const blocked=unavailable(current,option)
                   const inputType=current.multiple?'checkbox':'radio',inputId=`choice-${p.id}-${current.key}-${option.id}`
                   return <div key={option.id} className={'choice-card '+(checked?'is-selected':'')} data-speech-read={`${option.label}. ${option.price?`Adicional ${money(option.price)}.`:'Incluido.'} ${checked?'Seleccionado.':'No seleccionado.'}`}>
-                    <input id={inputId} ref={index===0?element=>{inputRefs.current[current.key]=element}:undefined} type={inputType} name={`choice-${p.id}-${current.key}`} value={option.id} checked={checked} required={!current.multiple&&current.required&&index===0} aria-describedby={index===0?`step-help-${current.key} step-count-${current.key}`:undefined} onChange={event=>choose(current,option,event.target.checked)}/>
+                    <input id={inputId} ref={index===0?element=>{inputRefs.current[current.key]=element}:undefined} type={inputType} name={`choice-${p.id}-${current.key}`} value={option.id} checked={checked} disabled={blocked&&!(current.multiple&&checked)} required={!current.multiple&&current.required&&index===0} aria-describedby={index===0?`step-help-${current.key} step-count-${current.key}`:undefined} onChange={event=>choose(current,option,event.target.checked)}/>
                     <label htmlFor={inputId} className="choice-card__option">
                       <ReferenceImage src={option.image} alt={option.imageAlt||`Fotografía referencial de ${option.label}`} label={option.label}/>
                       <span className="min-w-0"><span className="block font-bold">{option.label}</span><span className="text-sm text-muted">{option.price?`+${money(option.price)}`:'Incluido'}</span></span>
                     </label>
                     <span className="choice-card__state">
-                      {checked?<><AppIcon name="CircleCheck" size={18}/><span>Seleccionado</span></>:'Seleccionar'}
+                      {blocked?'Agotado en este local':checked?<><AppIcon name="CircleCheck" size={18}/><span>Seleccionado</span></>:'Seleccionar'}
                     </span>
                   </div>
                 })}
@@ -420,7 +422,7 @@ function ProductBuilder({p}){
             {error&&<p className="err mt-2" role="alert" aria-live="assertive">{error}</p>}
             <div className="mt-4 flex flex-wrap justify-between gap-2">
               <button type="button" className="ghost" onClick={()=>{setReview(false);setAdded(false);focusPanel()}}>Volver a editar pasos</button>
-              <button type="button" className="btn btn-sun" onClick={addProduct} disabled={added}>{added?(isEditingCartItem?'Cambios guardados':'Agregado al carrito'):(isEditingCartItem?'Guardar cambios · ':'Agregar ')+money(unitPrice*quantity)}</button>
+              <button type="button" className="btn btn-sun" onClick={addProduct} disabled={added||stock.length>0}>{added?(isEditingCartItem?'Cambios guardados':'Agregado al carrito'):(isEditingCartItem?'Guardar cambios · ':'Agregar ')+money(unitPrice*quantity)}</button>
             </div>
             {added&&<div className="mt-3 flex flex-wrap items-center justify-between gap-2" role="status" aria-live="polite">
               <p className="okm">Producto agregado al carrito.</p>
@@ -433,29 +435,25 @@ function ProductBuilder({p}){
   </div>
 }
 
-function restoreSimpleOption(options,line){
-  if(!line)return ''
-  const saved=line.selection?.simple
-  if(options.some(option=>option.id===saved))return saved
-  return options.find(option=>norm(line.o||'').includes(norm(option.label)))?.id||''
-}
-
 function SimpleProductPage({p}){
   const{add,backFromProduct,cartEditItem,isEditingCartItem,ad}=useStore()
   const{registerProductVoiceHandler}=useVoice()
   const steps=configurationSteps(p),options=steps[0].options
   const voiceStep={key:p.id==='x1'?'fries':p.id==='x2'?'drink':p.c==='hamb'?'burger':'simple',options}
   const editingLine=cartEditItem?.id===p.id?cartEditItem:null
-  const[selected,setSelected]=useState(()=>restoreSimpleOption(options,editingLine)),[quantity,setQuantity]=useState(editingLine?.q||1),[error,setError]=useState(''),[added,setAdded]=useState(false)
+  const[selected,setSelected]=useState(()=>restoreConfiguration(steps,editingLine).simple),[quantity,setQuantity]=useState(editingLine?.q||1),[error,setError]=useState(''),[added,setAdded]=useState(false)
   const firstOption=useRef(null),voiceHandlerRef=useRef(null)
   const active=options.find(option=>option.id===selected)
   const {unitPrice:total}=configurationDetails(p,steps,{simple:selected})
+  const stock=configurationAvailability(ad,p,{simple:selected})
+  const unavailable=option=>productUnavailable(ad,p.id)||optionUnavailable(ad,p.id,'simple',option.id)
   const dispatchMode=editingLine?.mode!==undefined?editingLine.mode:ad?.type
   useEffect(()=>{
-    setSelected(restoreSimpleOption(options,editingLine));setQuantity(editingLine?.q||1);setError('');setAdded(false)
+    setSelected(restoreConfiguration(steps,editingLine).simple);setQuantity(editingLine?.q||1);setError('');setAdded(false)
   },[p.id,editingLine?.k])
   const addProduct=()=>{
     if(!active){setError('Selecciona una opción obligatoria antes de agregar.');firstOption.current?.focus();return false}
+    if(stock.length){setError('Cambia de local o elige una opción disponible.');return false}
     const configured=configuredCartOptions(p,steps,{simple:selected},quantity)
     if(!configured){setError('Revisa la cantidad.');return false}
     const saved=add(p,{
@@ -471,7 +469,9 @@ function SimpleProductPage({p}){
   voiceHandlerRef.current=(command,intent)=>{
     const s=norm(command),success=message=>({message}),error=message=>({message,error:true})
     if(/opciones|repite|que puedo elegir|lista/.test(s)){
-      return success(`Opciones de ${p.n}: ${options.map(option=>`${option.label}, ${option.price?`adicional ${money(option.price)}`:'incluido'}`).join('; ')}.`)
+      const labels=options.map(option=>option.label+', '+(unavailable(option)
+        ?'agotada en este local':option.price?'adicional '+money(option.price):'incluida'))
+      return success('Opciones de '+p.n+': '+labels.join('; ')+'.')
     }
     if(intent?.id==='customization.add'){
       if(added)return success('Este producto ya está en el carrito.')
@@ -481,6 +481,7 @@ function SimpleProductPage({p}){
     }
     const option=voiceOptionFor(voiceStep,command)
     if(!option)return null
+    if(unavailable(option))return error(option.label+' está agotada en este local.')
     setSelected(option.id);setError('');setAdded(false)
     return success(`${option.label} seleccionada ${option.price?`con un adicional de ${money(option.price)}`:'incluida'}. La vista previa y el precio se actualizaron. Di “agregar al carrito” para continuar.`)
   }
@@ -490,6 +491,7 @@ function SimpleProductPage({p}){
       <span aria-hidden="true">›</span><span>Menú</span><span aria-hidden="true">›</span><span aria-current="page">{p.n}</span>
     </nav>
     <ProductHeading p={p}/>
+    <ProductStock issues={stock}/>
     <div className="simple-product">
       <section aria-label={`Imagen referencial de ${p.n}`} className="rounded-2xl border border-line bg-card p-3">
         <ReferenceImage src={active?.image||p.image} alt={`Imagen referencial de ${active?.label||p.n}`} label={active?.label||p.n} className="simple-product__image"/>
@@ -504,10 +506,10 @@ function SimpleProductPage({p}){
           <legend className="sr-only">Opciones de {p.n}</legend>
           <div className="grid gap-2">
             {options.map((option,index)=><label key={option.id} className={'choice-option '+(selected===option.id?'is-selected':'')}>
-              <input ref={index===0?firstOption:null} type="radio" name={`simple-${p.id}`} required checked={selected===option.id} onChange={()=>{setSelected(option.id);setError('');setAdded(false)}}/>
+              <input ref={index===0?firstOption:null} type="radio" name={`simple-${p.id}`} required checked={selected===option.id} disabled={unavailable(option)} onChange={()=>{setSelected(option.id);setError('');setAdded(false)}}/>
               <ReferenceImage src={option.image} alt={option.imageAlt||`Fotografía referencial de ${option.label}`} label={option.label} className="simple-product__option-image"/>
               <span className="flex-1"><span className="block font-bold">{option.label}</span><span className="text-sm text-muted">{option.price?`+${money(option.price)}`:'Incluido'}</span></span>
-              {selected===option.id?<span className="inline-flex items-center gap-1 font-bold"><AppIcon name="CircleCheck" size={17}/>Seleccionado</span>:<span>Seleccionar</span>}
+              {unavailable(option)?<span>Agotado en este local</span>:selected===option.id?<span className="inline-flex items-center gap-1 font-bold"><AppIcon name="CircleCheck" size={17}/>Seleccionado</span>:<span>Seleccionar</span>}
             </label>)}
           </div>
           <p id="simple-choice-status" className="mt-2 text-sm" role={error?'alert':'status'} aria-live={error?'assertive':'polite'}>
@@ -521,7 +523,7 @@ function SimpleProductPage({p}){
           <button type="button" className="grid h-9 w-9 place-items-center rounded-lg border-2 border-line bg-surface" aria-label="Sumar cantidad" onClick={()=>{setQuantity(value=>value+1);setAdded(false)}}><AppIcon name="Plus" size={16}/></button>
         </div>
         {dispatchMode&&<p className="text-sm text-muted">Modalidad guardada: {dispatchMode==='delivery'?'Delivery':'Retiro en tienda'}</p>}
-        <button type="button" className="btn btn-sun mt-4 w-full" onClick={addProduct} disabled={added}>{added?(isEditingCartItem?'Cambios guardados':'Agregado al carrito'):(isEditingCartItem?'Guardar cambios · ':'Agregar al carrito · ')+money(total*quantity)}</button>
+        <button type="button" className="btn btn-sun mt-4 w-full" onClick={addProduct} disabled={added||stock.length>0}>{added?(isEditingCartItem?'Cambios guardados':'Agregado al carrito'):(isEditingCartItem?'Guardar cambios · ':'Agregar al carrito · ')+money(total*quantity)}</button>
         {added&&<div className="mt-3 flex flex-wrap items-center justify-between gap-2" role="status" aria-live="polite">
           <p className="okm">Producto agregado al carrito.</p>
           <button type="button" className="ghost" onClick={backFromProduct}>Seguir comprando</button>

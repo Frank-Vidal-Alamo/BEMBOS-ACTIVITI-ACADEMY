@@ -1,7 +1,9 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react'
 import { useLS } from './useLS'
 import { COUP } from '../data/products'
+import { cartAvailability, configurationAvailability } from '../data/availability'
 import { repairCartKeys, replaceCartItem, restoreCartItem } from './cartItems'
+import { editLine } from './quickEdit'
 const Ctx=createContext()
 export const useStore=()=>useContext(Ctx)
 export function StoreProvider({children}){
@@ -37,6 +39,10 @@ export function StoreProvider({children}){
   }
   const add=(p,o,{notify=true}={})=>{
     if(!o){openProduct(p);return}
+    if(configurationAvailability(ad,p,o.selection).length){
+      if(notify)toast('Revisa las opciones agotadas para este local antes de guardar.')
+      return false
+    }
     const u=o.u??p.p,qn=o.q??1,ot=o.o||'',selection=o.selection??null
     const mode=o.mode!==undefined?o.mode:ad?.type??null
     const address=o.address!==undefined?o.address:ad
@@ -60,17 +66,29 @@ export function StoreProvider({children}){
     if(busy||cartEditKey)return false
     return add(p,options,{notify:false})
   }
+  const saveQuickEdit=(original,p,selection,quantity,nextLocation)=>{
+    if(busy)return {ok:false,error:'Espera a que termine el procesamiento.'}
+    const result=editLine(cart,original,p,selection,quantity,nextLocation||ad)
+    if(result.ok){
+      setCart(result.cart)
+      if(nextLocation)setAd(nextLocation)
+      setM({t:'cart',focusKey:result.key})
+      toast('✔ Edición guardada: '+p.n)
+    }
+    return result
+  }
   const qty=(k,d)=>setCart(c=>c.map(l=>l.k===k?{...l,q:Math.max(1,l.q+d)}:l))
   const rm=k=>{setUndo(cart.find(z=>z.k===k));setCart(c=>c.filter(z=>z.k!==k))}
-  const restore=()=>{if(undo){setCart(c=>restoreCartItem(c,undo));setUndo(null)}}
+  const restore=()=>{if(undo){setCart(c=>restoreCartItem(c,undo));setUndo(null);toast('✔ Producto recuperado: '+undo.n)}}
   const rmId=id=>setCart(c=>c.filter(l=>l.id!==id))
   const fav=id=>setFavs(f=>f.includes(id)?f.filter(z=>z!==id):[...f,id])
   const sub=cart.reduce((s,l)=>s+l.u*l.q,0),cp=COUP[coupon]
   const disc=cp&&(!cp.min||sub>=cp.min)?(cp.p?sub*cp.p:Math.min(cp.f,sub)):0
   const ship=ad&&ad.type==='delivery'&&sub>0&&sub-disc<50?5:0,total=sub-disc+ship
   const step=d=>setOrders(o=>o.map((x,i)=>i?x:{...x,s:Math.min(3,Math.max(0,x.s+d))}))
+  const stockIssues=cartAvailability(cart,ad)
   const beginCheckout=()=>{
-    if(!cart.length)return false
+    if(!cart.length||stockIssues.length)return false
     setCartEditKey(null);setProductReturn(null)
     setBusy(false);setM(null);setView('checkout');setQ('');setSq(false);window.scrollTo(0,0)
     setTimeout(()=>document.getElementById('checkout-title')?.focus(),50)
@@ -78,6 +96,7 @@ export function StoreProvider({children}){
   }
   const completeCheckout=details=>{
     if(!cart.length){toast('No se pudo confirmar: el carrito está vacío');setBusy(false);return null}
+    if(stockIssues.length){toast('Revisa la disponibilidad de los productos del carrito.');setBusy(false);return null}
     const code='BEM-'+Math.random().toString(36).slice(2,7).toUpperCase()
     const items=cart.map(({k,id,n,u,q,o,selection})=>({k,id,n,u,q,o,selection}))
     const order={code,total,s:0,email:details.email,delivery:ad?{...ad}:null,paymentMethod:details.paymentMethod,receiptType:details.receiptType,items}
@@ -87,6 +106,6 @@ export function StoreProvider({children}){
     return code
   }
   const cartEditItem=cart.find(line=>line.k===cartEditKey)||null
-  const value={view,cat,setCat,vf,setVf,q,setQ,sq,setSq,m,setM,go,product,openProduct,startCartEdit,cartEditItem,isEditingCartItem:!!cartEditKey,backFromProduct,cart,add,addAssistantOrder,qty,rm,rmId,undo,restore,favs,fav,user,setUser,ad,setAd,orders,step,loy,setLoy,coupon,setCoupon,sub,disc,ship,total,beginCheckout,completeCheckout,busy,setBusy,toasts,toast,voiceLocaleQuery,setVoiceLocaleQuery,voiceLocaleDispatch,setVoiceLocaleDispatch}
+  const value={view,cat,setCat,vf,setVf,q,setQ,sq,setSq,m,setM,go,product,openProduct,startCartEdit,cartEditItem,isEditingCartItem:!!cartEditKey,backFromProduct,cart,add,addAssistantOrder,saveQuickEdit,stockIssues,qty,rm,rmId,undo,restore,favs,fav,user,setUser,ad,setAd,orders,step,loy,setLoy,coupon,setCoupon,sub,disc,ship,total,beginCheckout,completeCheckout,busy,setBusy,toasts,toast,voiceLocaleQuery,setVoiceLocaleQuery,voiceLocaleDispatch,setVoiceLocaleDispatch}
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

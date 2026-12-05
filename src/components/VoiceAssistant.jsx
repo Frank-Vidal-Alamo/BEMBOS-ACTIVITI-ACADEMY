@@ -10,15 +10,16 @@ const BASE_ACTIONS=[
   ['Locales','MapPin'],['Abrir carrito','ShoppingCart'],['Sigue mi pedido','Bike']
 ]
 
-export default function VoiceAssistant({inDialog=false}){
+export default function VoiceAssistant({inDialog=false,dedicated=false}){
   const store=useStore(),{a,setA,reading}=useA11y()
-  const{vst,fb,history,run,lastTranscript,draft,handsFree,setHandsFreeMode,ambiguity,chooseAmbiguousProduct,pauseVoicePlayback,stopVoicePlayback,assistantOpen,setAssistantOpen}=useVoice()
+  const{vst,fb,history,run,lastTranscript,draft,draftPaused,draftStockIssues,handsFree,setHandsFreeMode,ambiguity,chooseAmbiguousProduct,pauseVoicePlayback,stopVoicePlayback,assistantOpen,setAssistantOpen}=useVoice()
   const[command,setCommand]=useState('')
   const commandField=useRef(null),launcher=useRef(null),focusAfterToggle=useRef(false)
   useEffect(()=>{
     if(!focusAfterToggle.current)return
     focusAfterToggle.current=false
-    const target=assistantOpen?commandField.current:launcher.current||document.getElementById('open-accessibility')
+    const outside=[document.getElementById('mobile-accessibility'),document.getElementById('open-accessibility')].find(element=>element?.getClientRects().length)
+    const target=assistantOpen?commandField.current:launcher.current||outside
     target?.focus()
   },[assistantOpen])
   const togglePanel=open=>{
@@ -75,9 +76,9 @@ export default function VoiceAssistant({inDialog=false}){
     <div className="voice-dock__heading">
       <span className="voice-dock__brand"><AppIcon name="Mic" size={17}/>Asistente</span>
       <span className="voice-dock__status" role={vst.startsWith('error')?'alert':'status'} aria-live={vst.startsWith('error')?'assertive':'polite'}>{liveStatus}</span>
-      <button type="button" className="voice-dock__close" onClick={()=>togglePanel(false)} aria-label="Minimizar asistente; la escucha continua seguirá activa">
+      {!dedicated&&<button type="button" className="voice-dock__close" onClick={()=>togglePanel(false)} aria-label="Minimizar asistente; la escucha continua seguirá activa">
         <AppIcon name="Minus" size={18}/><span className="sr-only">Minimizar</span>
-      </button>
+      </button>}
       <button type="button" className="voice-dock__mic" aria-pressed={handsFree} onClick={toggleListening} aria-label={handsFree?'Detener voz (escucha manos libres)':'Activar voz continua (escucha manos libres)'}>
         <AppIcon name={handsFree?'Mic':'MicOff'} size={18}/><span>{handsFree?'Detener voz':'Activar voz continua'}</span>
       </button>
@@ -91,8 +92,12 @@ export default function VoiceAssistant({inDialog=false}){
       <p>Reconocí: “{lastTranscript}”</p>
       <button type="button" className="voice-dock__tool" onClick={editTranscript}>Corregir transcripción</button>
     </div>}
-    {draft&&<AssistantDraft draft={draft} send={sendDraftCommand}/>}
-    {!draft&&<div className="voice-dock__actions" aria-label="Acciones rápidas">
+    {draftPaused&&<section className="voice-draft" aria-label="Borrador en pausa">
+      <p>Tu borrador está guardado mientras personalizas este producto.</p>
+      <button type="button" className="ghost" onClick={()=>sendDraftCommand('Continuar borrador')}>Continuar borrador</button>
+    </section>}
+    {draft&&!draftPaused&&<AssistantDraft draft={draft} stockIssues={draftStockIssues} send={sendDraftCommand}/>}
+    {(!draft||draftPaused)&&<div className="voice-dock__actions" aria-label="Acciones rápidas">
       {actions.map(([label,icon])=><button type="button" className="voice-dock__action" key={label} onClick={()=>run(label)}><AppIcon name={icon} size={15}/><span>{label}</span></button>)}
       {isCustomizing&&<button type="button" className="voice-dock__action" onClick={()=>run('Hamburguesa mediana')}><AppIcon name="Check" size={15}/><span>Elegir mediana</span></button>}
     </div>}

@@ -61,10 +61,11 @@ export default function AccessibilityPanel(){
       <p className="mt-2 text-sm text-muted">Activa la escucha continua una vez; el asistente seguirá escuchando entre comandos hasta que la detengas. El navegador solicitará permiso para usar el micrófono.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn inline-flex min-h-11 items-center gap-2" aria-pressed={handsFree} onClick={()=>{
-          if(handsFree){setAssistantOpen(true);setM(null);return}
+          const destination=window.matchMedia('(max-width:760px)').matches?{t:'assistant'}:null
+          if(handsFree){setAssistantOpen(true);setM(destination);return}
           setHandsFreeMode(true)
           setAssistantOpen(true)
-          setM(null)
+          setM(destination)
         }}>
           <AppIcon name="Mic" size={18}/>
           {handsFree?'Abrir asistente · escucha activa':'Hablar con el asistente'}

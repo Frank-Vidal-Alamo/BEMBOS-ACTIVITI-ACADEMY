@@ -246,7 +246,7 @@ test.describe('móvil táctil', () => {
   test('personaliza un combo, edita el carrito y combina la línea restaurada', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'BLACK WEEK' })).toBeVisible()
-    await page.getByRole('button', { name: 'Menú', exact: true }).first().tap()
+    await page.getByRole('navigation', { name: 'Navegación móvil' }).getByRole('button', { name: 'Carta', exact: true }).tap()
     await expect(page.getByRole('heading', { name: 'Menú', exact: true })).toBeVisible()
     const product = page.getByRole('button', { name: /^Agregar Combo A lo pobre/i }).first()
     async function addCombo() {

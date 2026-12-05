@@ -6,6 +6,8 @@ import { LOC, STEPS } from '../data/locales'
 import { matchVoiceIntent, normalizeVoiceText, rankProducts, resolveOrdinalChoice } from '../data/intents'
 import { advanceConversation } from '../assistant/conversation'
 import { categoryFor } from '../assistant/entities'
+import { configurationSteps } from '../data/productConfiguration'
+import { configurationAvailability, optionUnavailable, productUnavailable } from '../data/availability'
 
 const Ctx=createContext()
 export const useVoice=()=>useContext(Ctx)
@@ -18,6 +20,9 @@ export function VoiceProvider({children}){
   const[assistantOpen,setAssistantOpen]=useState(false)
   const[draft,setDraft]=useState(null)
   const draftRef=useRef(null)
+  const draftProductContext=useRef(null)
+  const productContext=S.view==='product'?S.product?.id:null
+  const draftPaused=Boolean(draft&&productContext&&draftProductContext.current!==productContext)
   const rec=useRef(),runR=useRef(),productVoiceHandler=useRef(null),startRecognitionRef=useRef()
   const ambiguityRef=useRef(null),languageFallbackAttempted=useRef(false)
   const handsFreeRef=useRef(false),replyPending=useRef(false),processingUtterance=useRef(false),greetingPending=useRef(false),restartTimer=useRef(),startTimer=useRef()
@@ -28,16 +33,27 @@ export function VoiceProvider({children}){
   const registerViewVoiceHandler=registerProductVoiceHandler
   const record=(command,response)=>setHistory(h=>[...h.slice(-5),{command,response}])
   const updateDraft=value=>{
+    if(!draftRef.current||!value)draftProductContext.current=value?productContext:null
     draftRef.current=value
     setDraft(value)
   }
-  const screenKey=[S.view,S.cat,S.view==='product'?S.product?.id:'',S.q].join('|')
   useEffect(()=>{
-    if(!draftRef.current)return
+    if(S.view!=='checkout'||!draftRef.current)return
     updateDraft(null)
     setVst('idle')
-    setFb('Borrador cancelado al cambiar de vista.')
-  },[screenKey])
+    setFb('Borrador cancelado al empezar el checkout.')
+  },[S.view])
+  const draftStock=order=>{
+    if(!order?.product||order.phase==='product'||order.phase==='recommendation')return []
+    const selection=Object.fromEntries(configurationSteps(order.product).map(step=>[
+      step.key,order.selection?.[step.preference||step.key],
+    ]))
+    if(order.pendingDrink){
+      const drink=configurationSteps(order.product).find(step=>(step.preference||step.key)==='drink')
+      if(drink)selection[drink.key]=order.pendingDrink
+    }
+    return configurationAvailability(S.ad,order.product,selection)
+  }
   const setAmbiguity=value=>{
     ambiguityRef.current=value
     setAmbiguityState(value)
@@ -137,26 +153,52 @@ export function VoiceProvider({children}){
     const intent=matchVoiceIntent(command,{view:S.view})
     setFb('');setVst('processing')
     if(!s)return fail(command,'Escribe una instrucción o elige una acción rápida.')
+    const wantsToStop=/^(?:detener|desactivar|apagar)\s+(?:la\s+)?(?:escucha|asistente)(?:\s+de voz)?(?:\s+manos libres)?$/.test(s)
+    if(wantsToStop){disableHandsFree();return ok(command,'Escucha manos libres desactivada.',false)}
+    if(S.m?.t==='quick-edit')return fail(command,'Guarda o cancela la edición rápida antes de dar otra instrucción.')
+    if(S.busy)return fail(command,'Espera a que termine el procesamiento del pedido.')
+    if(draftRef.current&&['navigation.home','navigation.menu'].includes(intent?.id))updateDraft(null)
+    const paused=Boolean(draftRef.current&&productContext&&draftProductContext.current!==productContext)
+    if(paused&&s==='continuar borrador'){
+      draftProductContext.current=productContext
+      updateDraft({...draftRef.current})
+      return ok(command,'Borrador retomado. Revisa las opciones antes de confirmar.')
+    }
     const legacyShortcut=/^(?:(?:quiero|ver|abrir|ir a)\s+)*(?:mis\s+|mi\s+)?(?:favoritos|lealtad|puntos)$/.test(s)
       ||/^(?:sigue|seguir|ver|abrir|ir a)?\s*(?:mi\s+)?(?:pedido|seguimiento)(?:\s+del pedido)?$/.test(s)
       ||/^(?:buscar|busca|ver|encuentra|selecciona|elige)\s+(?:el\s+)?local(?:es)?\b/.test(s)
       ||/^(?:parar|detener) lectura$|^opciones visibles$/.test(s)
       ||(!/recomiend/.test(s)&&/\b(?:promos|promociones) para (?:2|dos)\b/.test(s))
       ||Boolean(categoryFor(s))
-    const turn=legacyShortcut?null:advanceConversation(draftRef.current,command,{view:S.view,intent})
+    const turn=legacyShortcut||(paused&&!/^(?:cancela(?:r)? (?:el )?borrador)$/.test(s))
+      ?null:advanceConversation(draftRef.current,command,{view:S.view,intent})
     if(turn){
       const audible=handsFreeRef.current
+      const stock=turn.add?configurationAvailability(S.ad,turn.add.product,turn.add.options.selection):draftStock(turn.draft)
+      const warning=stock.length?'Agotado en este local (simulación): '+stock.map(issue=>issue.label).join(', ')+'. Elige otra opción o cambia de local.':''
+      if(turn.add&&warning)return fail(command,warning,audible)
       if(turn.add&&(S.isEditingCartItem||S.view==='checkout'||S.busy)){
         return fail(command,'Termina la edición o sal del checkout antes de confirmar el borrador.',audible)
       }
       setAmbiguity(null)
       const previous=draftRef.current
       updateDraft(turn.draft)
+      if(warning)return fail(command,warning,audible)
       if(turn.add&&!S.addAssistantOrder(turn.add.product,turn.add.options)){
         updateDraft(previous)
         return fail(command,'No se pudo incorporar el borrador. Revisa el carrito y vuelve a confirmar.',audible)
       }
-      return turn.error?fail(command,turn.message,audible):ok(command,turn.message,audible)
+      let message=turn.message
+      const order=turn.draft
+      if(order?.product&&(!turn.error&&(order.phase==='collect'||/^opciones\b|^que opciones\b/.test(s)))){
+        const steps=configurationSteps(order.product)
+        const mentioned=/papas/.test(s)?'fries':/bebida/.test(s)?'drink':order.question?.key
+        const unavailable=steps.filter(step=>!mentioned||(step.preference||step.key)===mentioned)
+          .flatMap(step=>step.options.filter(option=>optionUnavailable(S.ad,order.product.id,step.key,option.id)).map(option=>option.label))
+        if(productUnavailable(S.ad,order.product.id))message+=' Este producto está agotado en el local de retiro.'
+        else if(unavailable.length)message+=' Opciones agotadas en este local: '+unavailable.join(', ')+'.'
+      }
+      return turn.error?fail(command,message,audible):ok(command,message,audible)
     }
     if(ambiguityRef.current&&(!intent||intent.id==='product.open')){
       const index=resolveOrdinalChoice(command,ambiguityRef.current.items.length)
@@ -185,9 +227,6 @@ export function VoiceProvider({children}){
     if(/aument\w* texto|texto mas grande/.test(s)){const n=[100,125,150,200].find(z=>z>a.fs)||200;A.setA({...a,fs:n});return ok(command,'Texto al '+n+'%')}
     if(intent?.id==='accessibility.reader.on'){A.setA({...a,hoverRead:true});return ok(command,'Lectura asistida al enfocar activada.')}
     if(intent?.id==='accessibility.reader.off'){A.setA({...a,hoverRead:false});return ok(command,'Lectura asistida al enfocar desactivada.')}
-    if(/^(?:detener|desactivar|apagar)\s+(?:la\s+)?(?:escucha|asistente)(?:\s+de voz)?(?:\s+manos libres)?$/.test(s)){
-      disableHandsFree();return ok(command,'Escucha manos libres desactivada.',false)
-    }
     if(/detener lectura|parar lectura/.test(s)){stopVoicePlayback();return ok(command,'Lectura detenida',false)}
     if(/^(lee|leer)\s+(la\s+)?(pagina|contenido|seccion)/.test(s)){
       const dialog=document.querySelector('[role="dialog"][aria-modal="true"]:not(#voice-assistant)')
@@ -248,6 +287,7 @@ export function VoiceProvider({children}){
     }
     if(intent?.id==='cart.checkout'){
       if(S.view==='checkout')return fail(command,'Ya estás en el checkout. Di “siguiente paso” para continuar o “confirmar y pagar” al terminar.')
+      if(S.stockIssues.length)return fail(command,'Revisa los productos agotados del carrito antes de pagar.')
       if(!S.beginCheckout())return fail(command,'Agrega productos al carrito antes de continuar al pago.')
       setAssistantOpen(false);return ok(command,'Abriendo el checkout de tres pasos.')
     }
@@ -492,7 +532,7 @@ export function VoiceProvider({children}){
     if(rec.current)rec.current.abort()
     rec.current=null
   },[])
-  return <Ctx.Provider value={{vst,fb,lastTranscript,history,run,handsFree,setHandsFreeMode,speakResponse:announce,stopVoicePlayback,pauseVoicePlayback,recommendation,ambiguity,chooseAmbiguousProduct,assistantOpen,setAssistantOpen,registerProductVoiceHandler,registerViewVoiceHandler,draft}}>
+  return <Ctx.Provider value={{vst,fb,lastTranscript,history,run,handsFree,setHandsFreeMode,speakResponse:announce,stopVoicePlayback,pauseVoicePlayback,recommendation,ambiguity,chooseAmbiguousProduct,assistantOpen,setAssistantOpen,registerProductVoiceHandler,registerViewVoiceHandler,draft,draftPaused,draftStockIssues:draftStock(draft)}}>
     {children}
   </Ctx.Provider>
 }

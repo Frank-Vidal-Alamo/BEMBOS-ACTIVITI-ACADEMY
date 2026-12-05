@@ -1,3 +1,5 @@
+import { norm } from './products.js'
+
 const BURGER_IMAGES=['/products/burger-grill.jpg','/products/burger-classic.jpg','/products/burger-bacon.jpg']
 const FRIES=[
   {id:'regular',label:'Papa Regular',price:0,image:'/products/fries.jpg',cm:8},
@@ -97,4 +99,21 @@ export function configuredCartOptions(product,steps,selection,quantity){
     o:options.map(option=>option.label).join(', '),
     selection:Object.fromEntries(steps.map(step=>[step.key,step.multiple?[...(selection[step.key]||[])]:selection[step.key]||''])),
   }
+}
+
+
+
+export function restoreConfiguration(steps,line){
+  const text=norm(line?.o||'')
+  return Object.fromEntries(steps.map(step=>{
+    const validIds=new Set(step.options.map(option=>option.id))
+    const stored=line?.selection?.[step.key]
+    const legacy=()=>step.options.filter(option=>text.includes(norm(option.label))).map(option=>option.id)
+    if(step.multiple){
+      return [step.key,Array.isArray(stored)
+        ?[...new Set(stored.filter(id=>validIds.has(id)))].slice(0,step.max)
+        :legacy().slice(0,step.max)]
+    }
+    return [step.key,validIds.has(stored)?stored:legacy()[0]||'']
+  }))
 }

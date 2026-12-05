@@ -1,0 +1,245 @@
+import { expect, test } from '@playwright/test'
+import axe from 'axe-core'
+
+test.use({viewport:{width:390,height:844},hasTouch:true,isMobile:true})
+
+const before={k:'fixture-b3',id:'b3',n:'Combo A lo pobre Black',q:2,u:20.9,
+  o:'A lo pobre Mediana, Papa Grande, Inca Kola Zero personal',
+  selection:{burger:'medium',fries:'large',drink:'zero',sauces:[],extras:[]}}
+const nav=page=>page.getByRole('navigation',{name:'Navegación móvil'})
+const cartButton=page=>page.getByRole('button',{name:/^Carrito,/})
+const dialog=page=>page.getByRole('dialog')
+const quick=page=>dialog(page).getByRole('button',{name:/^Edición rápida de/})
+const stored=page=>page.evaluate(()=>JSON.parse(localStorage.getItem('bb_cart')||'[]'))
+const ready='Quiero dos combos A lo pobre con hamburguesas medianas y papas grandes e Inca Kola Zero en ambos'
+
+test.beforeEach(async({page,baseURL})=>{
+  const origin=new URL(baseURL).origin
+  await page.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort())
+})
+
+async function seed(page,code='2138',line=before){
+  const name=code==='2104'?'Las Gardenias':'La Fontana'
+  await page.addInitScript(({line,code,name})=>{
+    localStorage.setItem('bb_cart',JSON.stringify(line?[line]:[]))
+    localStorage.setItem('bb_ad',JSON.stringify({type:'retiro',localCode:code,local:name,text:name}))
+  },{line,code,name})
+}
+
+async function openQuick(page){
+  await cartButton(page).tap()
+  await expect(dialog(page)).toHaveAccessibleName('Tu carrito')
+  await quick(page).tap()
+  await expect(dialog(page)).toHaveAccessibleName('Edición rápida')
+}
+
+async function say(page,text){
+  const input=page.getByRole('textbox',{name:/instrucción para el asistente/})
+  await input.fill(text)
+  await input.press('Enter')
+}
+
+async function chooseFries(page,option){
+  await dialog(page).locator('summary').filter({hasText:/^Papas/}).tap()
+  await dialog(page).getByRole('radio',{name:new RegExp('Papa '+option)}).check()
+}
+
+test('navega por las cinco secciones y muestra las unidades reales',async({page})=>{
+  await seed(page)
+  await page.goto('/')
+  await page.getByRole('button',{name:/^Agregar Combo A lo pobre/}).first().waitFor()
+  await expect(nav(page).getByRole('button',{name:'Inicio'})).toHaveAttribute('aria-current','page')
+  await page.getByRole('button',{name:'Buscar',exact:true}).tap()
+  await page.getByRole('textbox',{name:'Buscar productos'}).fill('tocino')
+  await page.getByRole('button',{name:'Buscar',exact:true}).tap()
+  await expect(page.getByRole('heading',{level:1,name:/Bembos.*Inicio/})).toBeAttached()
+  await nav(page).getByRole('button',{name:'Cuenta'}).tap()
+  await expect(page.getByRole('heading',{name:'Cuenta demostrativa'})).toBeVisible()
+  await nav(page).getByRole('button',{name:'Carta'}).tap()
+  await expect(page.getByRole('heading',{name:'Menú',exact:true})).toBeVisible()
+  await nav(page).getByRole('button',{name:'Asistente'}).tap()
+  await expect(dialog(page)).toHaveAccessibleName('Asistente Bembos')
+  await expect(dialog(page).getByRole('button',{name:/Activar voz continua/})).toHaveAttribute('aria-pressed','false')
+  await dialog(page).getByRole('button',{name:'Cerrar',exact:true}).tap()
+  await expect(cartButton(page)).toHaveAccessibleName(/2 productos/)
+  await cartButton(page).tap()
+  await expect(dialog(page)).toContainText('2 productos')
+})
+
+test('edición rápida actualiza solo la línea, cantidad y precio y devuelve el foco',async({page})=>{
+  await seed(page)
+  await page.goto('/')
+  await openQuick(page)
+  expect(await dialog(page).evaluate(el=>el===document.activeElement)).toBe(true)
+  await page.keyboard.press('Tab')
+  await expect(dialog(page).getByRole('button',{name:'Cerrar',exact:true})).toBeFocused()
+  await chooseFries(page,'Mediana')
+  await dialog(page).getByRole('spinbutton',{name:'Cantidad'}).fill('3')
+  await expect(dialog(page)).toContainText('S/ 56.70')
+  await dialog(page).getByRole('button',{name:'Guardar cambios'}).tap()
+  await expect(quick(page)).toBeFocused()
+  await expect.poll(()=>stored(page)).toMatchObject([{id:'b3',q:3,u:18.9,selection:{...before.selection,fries:'medium'}}])
+  expect(await stored(page)).toHaveLength(1)
+})
+
+test('Escape pide descartar cambios y Cancelar preserva el carrito y el local',async({page})=>{
+  await seed(page)
+  await page.goto('/')
+  await openQuick(page)
+  await dialog(page).getByRole('combobox',{name:'Local de retiro'}).selectOption('2104')
+  await expect(dialog(page).getByRole('button',{name:'Guardar cambios'})).toBeDisabled()
+  await dialog(page).getByRole('button',{name:'Cancelar',exact:true}).tap()
+  await dialog(page).getByRole('button',{name:'Seguir editando'}).tap()
+  await expect(dialog(page).getByRole('spinbutton',{name:'Cantidad'})).toBeFocused()
+  await chooseFries(page,'Mediana')
+  await page.keyboard.press('Escape')
+  await expect(dialog(page).getByRole('button',{name:'Seguir editando'})).toBeFocused()
+  await expect(dialog(page)).toContainText('Tienes cambios sin guardar')
+  await dialog(page).getByRole('button',{name:'Descartar cambios'}).tap()
+  await expect(quick(page)).toBeFocused()
+  expect(await stored(page)).toEqual([before])
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('bb_ad')).localCode)).toBe('2138')
+  await quick(page).tap()
+  await dialog(page).getByRole('button',{name:'Cancelar',exact:true}).tap()
+  await expect(dialog(page)).toHaveAccessibleName('Tu carrito')
+})
+
+test('T4 bloquea el pago en Las Gardenias y permite conservar las papas al cambiar de local',async({page})=>{
+  await seed(page,'2104')
+  await page.goto('/')
+  await openQuick(page)
+  await expect(dialog(page)).toContainText('Agotado en este local')
+  await dialog(page).locator('summary').filter({hasText:/^Papas/}).tap()
+  await expect(dialog(page).getByRole('radio',{name:/Papa Grande/})).toBeDisabled()
+  await dialog(page).getByRole('button',{name:'Cancelar',exact:true}).tap()
+  await expect(dialog(page).getByRole('button',{name:/Completar compra/})).toBeDisabled()
+  await dialog(page).getByRole('combobox',{name:'Local de retiro'}).selectOption('2138')
+  await expect(dialog(page).getByRole('button',{name:/Completar compra/})).toBeEnabled()
+  expect(await stored(page)).toEqual([before])
+})
+
+test('el personalizador bloquea Papa Grande y permite añadir una alternativa compatible',async({page})=>{
+  await seed(page,'2104',null)
+  await page.goto('/')
+  await nav(page).getByRole('button',{name:'Carta'}).tap()
+  await page.getByRole('button',{name:/^Agregar Combo A lo pobre/i}).first().tap()
+  await expect(nav(page)).toHaveCount(0)
+  await page.locator('.choice-card label').filter({hasText:'A lo pobre Mediana'}).tap()
+  await page.getByRole('button',{name:'Siguiente paso',exact:true}).tap()
+  await expect(page.getByRole('radio',{name:/Papa Grande/})).toBeDisabled()
+  await page.locator('.choice-card label').filter({hasText:'Papa Mediana'}).tap()
+  await page.getByRole('button',{name:'Siguiente paso',exact:true}).tap()
+  await page.locator('.choice-card label').filter({hasText:'Inca Kola Zero'}).tap()
+  for(let i=0;i<2;i++)await page.getByRole('button',{name:'Siguiente paso',exact:true}).tap()
+  await page.getByRole('button',{name:'Revisar resumen',exact:true}).tap()
+  await page.getByRole('button',{name:/^Agregar S\//}).tap()
+  await expect.poll(()=>stored(page)).toMatchObject([{u:18.9,q:1,selection:{...before.selection,fries:'medium'}}])
+})
+
+test('el asistente no confirma opciones agotadas y conserva el borrador al navegar y redimensionar',async({page})=>{
+  await seed(page,'2104',null)
+  await page.goto('/')
+  await nav(page).getByRole('button',{name:'Asistente'}).tap()
+  await say(page,ready)
+  await expect(dialog(page).getByRole('button',{name:'Confirmar y agregar'})).toBeDisabled()
+  await say(page,'Confirma')
+  expect(await stored(page)).toEqual([])
+  await dialog(page).getByRole('button',{name:'Cerrar',exact:true}).tap()
+  await nav(page).getByRole('button',{name:'Carta'}).tap()
+  await page.setViewportSize({width:1440,height:900})
+  await expect(nav(page)).toBeHidden()
+  await page.setViewportSize({width:390,height:844})
+  await nav(page).getByRole('button',{name:'Asistente'}).tap()
+  await expect(dialog(page)).toContainText('Papa Grande')
+  await dialog(page).getByRole('combobox',{name:'Local de retiro'}).selectOption('2138')
+  await expect(dialog(page).getByRole('button',{name:'Confirmar y agregar'})).toBeEnabled()
+  await say(page,'Confirma')
+  await expect.poll(()=>stored(page)).toMatchObject([{id:'b3',q:2,u:20.9,selection:before.selection}])
+})
+
+test('el checkout de teléfono revalida el local y confirma un pedido ficticio',async({page})=>{
+  await seed(page)
+  await page.goto('/')
+  await cartButton(page).tap()
+  await dialog(page).getByRole('button',{name:/Completar compra/}).tap()
+  await page.getByLabel('Correo electrónico').fill('movil@example.test')
+  await page.getByRole('button',{name:/Continuar a Envío/}).tap()
+  await page.getByRole('button',{name:/^Retiro: La Fontana/}).tap()
+  await dialog(page).getByRole('combobox',{name:'Local',exact:true}).selectOption('2104')
+  await dialog(page).getByRole('button',{name:'Guardar',exact:true}).tap()
+  await expect(page.getByLabel('Local cercano')).toHaveValue('2104')
+  await page.getByRole('button',{name:/Continuar a confirmar/}).tap()
+  await expect(page.getByRole('heading',{name:'Envío',exact:true})).toBeVisible()
+  await expect(page.locator('.checkout-page')).toContainText('Papa Grande')
+  await page.getByLabel('Local cercano').selectOption('2138')
+  await page.getByRole('button',{name:/Continuar a confirmar/}).tap()
+  await page.getByLabel('Número de tarjeta').fill('4111111111111111')
+  await page.getByLabel('Nombre del titular').fill('Titular de prueba')
+  await page.getByLabel('Vencimiento').fill('1299')
+  await page.getByLabel('CVV').fill('9612')
+  await page.getByRole('button',{name:/Confirmar y pagar/}).tap()
+  await expect(dialog(page)).toBeVisible()
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('bb_orders')||'[]').length)).toBe(1)
+  expect(await stored(page)).toEqual([])
+})
+
+test('el asistente de la ficha conserva el borrador anterior separado del personalizador',async({page})=>{
+  await seed(page,'2138',null)
+  await page.goto('/')
+  await nav(page).getByRole('button',{name:'Asistente'}).tap()
+  await say(page,ready)
+  await dialog(page).getByRole('button',{name:'Cerrar',exact:true}).tap()
+  await page.getByRole('button',{name:/^Agregar Combo Queso Tocino/}).first().tap()
+  await page.getByRole('button',{name:'Abrir asistente',exact:true}).tap()
+  await expect(dialog(page).getByRole('region',{name:'Borrador en pausa'})).toBeVisible()
+  await say(page,'Hamburguesa grande')
+  await expect(dialog(page).locator('.voice-dock__status')).toContainText(/Queso Tocino Grande/)
+  await expect(page.locator('#product-step-title')).toContainText('Papas')
+  await dialog(page).getByRole('button',{name:'Continuar borrador'}).tap()
+  await expect(dialog(page).getByRole('region',{name:'Revisa tu pedido'})).toContainText('A lo pobre Mediana')
+  expect(await stored(page)).toEqual([])
+})
+
+test('320 px, texto al 200 %, alto contraste, foco y controles táctiles',async({page})=>{
+  await page.setViewportSize({width:320,height:760})
+  await seed(page)
+  await page.goto('/')
+  await page.getByRole('button',{name:/Abrir accesibilidad/}).tap()
+  await dialog(page).getByRole('button',{name:/200%/}).tap()
+  await dialog(page).getByRole('button',{name:/Alto contraste/}).tap()
+  await dialog(page).getByRole('button',{name:'Cerrar',exact:true}).tap()
+  const dimensions=await nav(page).locator('button').evaluateAll(buttons=>buttons.map(b=>[b.offsetWidth,b.offsetHeight]))
+  expect(dimensions.every(([width,height])=>width>=44&&height>=44)).toBe(true)
+  expect(await page.getByRole('button',{name:'Favoritos',exact:true}).evaluate(button=>getComputedStyle(button).color)).not.toBe('rgb(0, 0, 0)')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true)
+  await openQuick(page)
+  expect(await dialog(page).evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true)
+  await page.addScriptTag({content:axe.source})
+  const issues=await page.evaluate(async()=>{
+    const result=await window.axe.run(document.querySelector('[role="dialog"]'),{
+      runOnly:['aria-dialog-name','aria-valid-attr-value','button-name','label','label-content-name-mismatch','color-contrast'],
+    })
+    return result.violations.map(item=>({id:item.id,nodes:item.nodes.map(node=>node.target)}))
+  })
+  expect(issues).toEqual([])
+})
+
+test('Entrega a 320 px y 200 % hace reajuste y permite mover el pin sin arrastrar',async({page})=>{
+  await page.setViewportSize({width:320,height:760})
+  await seed(page)
+  await page.goto('/')
+  await page.getByRole('button',{name:/Abrir accesibilidad/}).tap()
+  await dialog(page).getByRole('button',{name:/200%/}).tap()
+  await dialog(page).getByRole('button',{name:'Cerrar',exact:true}).tap()
+  await cartButton(page).tap()
+  await dialog(page).getByRole('button',{name:/Completar compra/}).tap()
+  await page.getByLabel('Correo electrónico').fill('movil@example.test')
+  await page.getByRole('button',{name:/Continuar a Envío/}).tap()
+  await page.getByRole('radio',{name:/Delivery/}).tap()
+  await page.getByLabel('Dirección y distrito').fill('Calle de prueba 100')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true)
+  const readout=page.locator('.checkout-map__coordinates')
+  const old=await readout.textContent()
+  await page.getByRole('button',{name:'Derecha',exact:true}).tap()
+  await expect(readout).not.toHaveText(old)
+})
