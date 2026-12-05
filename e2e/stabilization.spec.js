@@ -149,6 +149,61 @@ test('un evento de voz simulado ejecuta el comando, emite una respuesta y permit
   await expect(dialog(page).getByRole('button', { name: /Activar voz continua.*manos libres/ })).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('se puede detener el micrófono desde escritorio después de navegar por voz', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() { window.testRecognition = this; this.onstart?.() }
+      abort() { window.testRecognitionStopped = true }
+      stop() { this.abort() }
+    }
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: /Abrir accesibilidad/ }).click()
+  await dialog(page).getByRole('button', { name: /Hablar con el asistente/ }).click()
+  const assistant = page.getByRole('group', { name: 'Asistente de voz Bembos' })
+  await expect(assistant.getByRole('status')).toContainText(/te estoy escuchando/i)
+  await page.evaluate(() => window.testRecognition.onresult({
+    resultIndex: 0, results: [[{ transcript: 'abre el menú' }]],
+  }))
+  await expect(page.getByRole('heading', { name: 'Menú', exact: true })).toBeVisible()
+  await expect(assistant).toBeHidden()
+  const stop = page.getByRole('button', { name: 'Detener escucha continua' })
+  await stop.click({ timeout: 4000 })
+  await expect(stop).toBeHidden()
+  expect(await page.evaluate(() => window.testRecognitionStopped)).toBe(true)
+})
+
+test('las modalidades y los métodos de pago del checkout se seleccionan con flechas', async ({ page }) => {
+  await page.addInitScript(line => {
+    localStorage.setItem('bb_cart', JSON.stringify([line]))
+    localStorage.setItem('bb_ad', JSON.stringify({ type:'retiro', localCode:'2138', local:'La Fontana', text:'La Fontana' }))
+  }, demoLine)
+  await page.goto('/')
+  await page.getByRole('button', { name:'Retiro: La Fontana',exact:true }).click()
+  await dialog(page).getByRole('radio', { name:'Retiro en tienda',exact:true }).press('ArrowLeft')
+  await expect(dialog(page).getByRole('radio', { name:'Delivery',exact:true })).toBeChecked()
+  await dialog(page).getByRole('button', { name:'Cerrar',exact:true }).click()
+  await openCart(page)
+  await dialog(page).getByRole('button', { name:/Completar compra/ }).click()
+  await page.getByLabel('Correo electrónico').fill('prueba@example.test')
+  await page.getByRole('button', { name:/Continuar a Envío/ }).click()
+  const withdrawal=page.getByRole('radio', { name:/Retiro en tienda/ })
+  await withdrawal.press('ArrowLeft')
+  const delivery=page.getByRole('radio', { name:/Delivery a domicilio/ })
+  await expect(delivery).toBeChecked({timeout:2400})
+  await expect(delivery).toBeFocused()
+  await delivery.press('ArrowRight')
+  await expect(withdrawal).toBeChecked()
+  await page.getByRole('button', { name:/Continuar a confirmar/ }).click()
+  await page.getByRole('radio', { name:/Tarjeta/ }).press('ArrowRight')
+  const wallet=page.getByRole('radio', { name:/Yape \/ Plin/ })
+  await expect(wallet).toBeChecked()
+  await expect(wallet).toBeFocused()
+  await page.getByRole('radio', { name:'Yape',exact:true }).press('ArrowRight')
+  await expect(page.getByRole('radio', { name:'Plin',exact:true })).toBeChecked()
+})
+
 test('una respuesta escrita ordinal resuelve las opciones similares', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /Abrir accesibilidad/ }).click()

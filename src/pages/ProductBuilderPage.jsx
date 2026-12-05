@@ -303,7 +303,7 @@ function ProductBuilder({p}){
   const back=()=>backFromProduct()
 
   return <div className="max-w-7xl mx-auto p-4" onKeyDown={event=>{if(event.key==='Escape'&&isEditingCartItem){event.preventDefault();back()}}}>
-    <nav aria-label="Migas de pan" className="mb-3 flex items-center gap-2 text-sm">
+    <nav aria-label="Migas de pan" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
       <button type="button" className="link inline-flex items-center gap-1" onClick={back}><AppIcon name="ChevronLeft" size={16}/>{isEditingCartItem?'Cancelar edición':'Volver'}</button>
       <span aria-hidden="true">›</span><span>Menú</span><span aria-hidden="true">›</span><span aria-current="page">{p.n}</span>
     </nav>

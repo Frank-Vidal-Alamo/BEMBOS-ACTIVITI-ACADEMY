@@ -24,13 +24,13 @@ export default function MobileNavigation(){
     {tabs.map(([key,label,icon])=><button key={key} type="button" onClick={()=>select(key)} disabled={busy}
       className={key==='assistant'?'mobile-nav__assistant':undefined}
       aria-current={active===key?'page':undefined}
-      aria-label={key==='cart'?'Carrito, '+units+' '+(units===1?'producto':'productos')+', '+money(sub):key==='assistant'&&handsFree?'Asistente, escucha activa':undefined}>
+      aria-label={key==='cart'?'Carrito, '+units+' '+(units===1?'producto':'productos')+', '+money(sub):key==='assistant'&&handsFree?'Asistente, voz activa':undefined}>
+      <span>{label}{' '}</span>
       <span className="mobile-nav__icon">
         <AppIcon name={icon} size={20}/>
         {key==='cart'&&units>0&&<span className="mobile-nav__count" aria-hidden="true">{units}</span>}
         {key==='assistant'&&handsFree&&<span className="mobile-nav__count" aria-hidden="true">Voz</span>}
       </span>
-      <span>{label}</span>
     </button>)}
   </nav>
 }

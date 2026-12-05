@@ -23,8 +23,8 @@ export function StoreProvider({children}){
     }
   },[])
   const toast=useCallback(x=>{const id=Math.random();setToasts(t=>[...t,{id,x}]);setTimeout(()=>setToasts(t=>t.filter(z=>z.id!==id)),3200)},[])
-  const go=(v,c)=>{setView(v);if(c)setCat(c);setM(null);setQ('');setSq(false);window.scrollTo(0,0);setTimeout(()=>document.getElementById('main')?.focus(),50)}
-  const openProduct=p=>{setProduct(p);setProductReturn({view,cat,q,sq});setView('product');setM(null);setQ('');setSq(false);window.scrollTo(0,0);setTimeout(()=>document.getElementById('product-page-title')?.focus(),50)}
+  const go=(v,c)=>{setCartEditKey(null);setProductReturn(null);setView(v);if(c)setCat(c);setM(null);setQ('');setSq(false);window.scrollTo(0,0);setTimeout(()=>document.getElementById('main')?.focus(),50)}
+  const openProduct=p=>{setCartEditKey(null);setProduct(p);setProductReturn({view,cat,q,sq});setView('product');setM(null);setQ('');setSq(false);window.scrollTo(0,0);setTimeout(()=>document.getElementById('product-page-title')?.focus(),50)}
   const startCartEdit=(line,p)=>{
     setCartEditKey(line.k);setProduct(p);setProductReturn({view,cat,q,sq,returnToCart:true})
     setView('product');setM(null);setQ('');setSq(false);window.scrollTo(0,0)
